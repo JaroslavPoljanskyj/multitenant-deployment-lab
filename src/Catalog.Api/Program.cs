@@ -1,4 +1,7 @@
 
+using Catalog.Api.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+
 namespace Catalog.Api
 {
     public class Program
@@ -12,6 +15,8 @@ namespace Catalog.Api
 
             // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
             builder.Services.AddOpenApi();
+            builder.Services.AddDbContext<CatalogDbContext>(options =>
+                options.UseNpgsql(builder.Configuration.GetConnectionString("CatalogDb")));
 
             var app = builder.Build();
 
