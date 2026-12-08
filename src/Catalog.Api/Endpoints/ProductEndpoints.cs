@@ -10,9 +10,10 @@ namespace Catalog.Api.Endpoints
         {
             app.MapGet("/products", async (CatalogDbContext db) =>
             {
-                var products = await db.Products.ToListAsync();
-                return Results.Ok(products);
-            }).RequireAuthorization();
+                var items = await db.Products.ToListAsync();
+                return Results.Ok(items);
+
+            }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
 
             app.MapGet("/products/{id}", async (CatalogDbContext db, Guid id) =>
             {
@@ -22,7 +23,8 @@ namespace Catalog.Api.Endpoints
                     return Results.NotFound();
                 }
                 return Results.Ok(product);
-            }).RequireAuthorization();
+
+            }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
 
             app.MapPost("/products", async (CatalogDbContext db, Product product, HttpContext httpContext) =>
             {
@@ -31,13 +33,13 @@ namespace Catalog.Api.Endpoints
                 {
                     return Results.Unauthorized();
                 }
-                Guid tenantGuid = Guid.Parse(tenantId);
-                product.TenantId = tenantGuid;
+                product.TenantId = Guid.Parse(tenantId);
 
                 db.Products.Add(product);
                 await db.SaveChangesAsync();
                 return Results.Created($"/products/{product.Id}", product);
-            }).RequireAuthorization();
+
+            }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
         }
     }
 }
