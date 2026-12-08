@@ -1,6 +1,7 @@
 
 using Catalog.Api.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Catalog.Api.Endpoints;
 
 namespace Catalog.Api
 {
@@ -18,15 +19,19 @@ namespace Catalog.Api
             builder.Services.AddDbContext<CatalogDbContext>(options =>
                 options.UseNpgsql(builder.Configuration.GetConnectionString("CatalogDb")));
 
+            builder.Services.AddHealthChecks();
+
             var app = builder.Build();
 
+            app.MapProductEndpoints();
             // Configure the HTTP request pipeline.
             if (app.Environment.IsDevelopment())
             {
                 app.MapOpenApi();
             }
 
-            app.UseAuthorization();            
+            app.MapHealthChecks("/health");
+            app.UseAuthorization();
 
             app.Run();
         }
