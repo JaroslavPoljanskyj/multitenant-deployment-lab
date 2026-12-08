@@ -2,7 +2,7 @@
 
 GET {{Catalog.Api_HostAddress}}/products
 Accept: application/json
-
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEiLCJuYmYiOjE3OTY3MTA1MzksImV4cCI6MTk1NDQ3NjkzOSwiaWF0IjoxNzk2NzEwNTM5fQ.frHA0GTSiFbuChQw8EXnIFhj_WkMTTAk7da6Glp1BVA
 ###
 
 GET {{Catalog.Api_HostAddress}}/products/00000000-0000-0000-0000-000000000000

@@ -11,9 +11,6 @@ namespace Catalog.Api
         {
             var builder = WebApplication.CreateBuilder(args);
 
-            // Add services to the container.
-            builder.Services.AddAuthorization();
-
             // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
             builder.Services.AddOpenApi();
             builder.Services.AddDbContext<CatalogDbContext>(options =>
@@ -21,9 +18,25 @@ namespace Catalog.Api
 
             builder.Services.AddHealthChecks();
 
+            builder.Services.AddAuthorization();
+            builder.Services.AddAuthentication("Bearer").AddJwtBearer(options =>
+            { 
+                options.TokenValidationParameters = new Microsoft.IdentityModel.Tokens.TokenValidationParameters
+                {
+                    ValidateIssuer = false,
+                    ValidateAudience = false,
+                    ValidateLifetime = true,
+                    ValidateIssuerSigningKey = true,
+                    IssuerSigningKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(
+                        System.Text.Encoding.UTF8.GetBytes(builder.Configuration["Jwt:SigningKey"] ?? throw new InvalidOperationException("JWT Signing Key is not configured.")))
+                };
+
+            });
+
             var app = builder.Build();
 
             app.MapProductEndpoints();
+
             // Configure the HTTP request pipeline.
             if (app.Environment.IsDevelopment())
             {
@@ -31,6 +44,8 @@ namespace Catalog.Api
             }
 
             app.MapHealthChecks("/health");
+
+            app.UseAuthentication();
             app.UseAuthorization();
 
             app.Run();

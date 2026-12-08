@@ -5,4 +5,5 @@
   </Folder>
   <Project Path="src/Catalog.Api/Catalog.Api.csproj" Id="3d502a7d-850e-4387-8183-a34c458459cf" />
   <Project Path="tests/Catalog.Api.Tests/Catalog.Api.Tests.csproj" Id="695d7bbb-9cd6-454f-ab32-5b861245af54" />
+  <Project Path="tools/TokenGenerator/TokenGenerator.csproj" Id="50a84ae5-1d17-4526-b0b7-d765e5446248" />
 </Solution>

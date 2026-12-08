@@ -12,7 +12,7 @@ namespace Catalog.Api.Endpoints
             {
                 var products = await db.Products.ToListAsync();
                 return Results.Ok(products);
-            });
+            }).RequireAuthorization();
 
             app.MapGet("/products/{id}", async (CatalogDbContext db, Guid id) =>
             {
@@ -22,14 +22,22 @@ namespace Catalog.Api.Endpoints
                     return Results.NotFound();
                 }
                 return Results.Ok(product);
-            });
+            }).RequireAuthorization();
 
-            app.MapPost("/products", async (CatalogDbContext db, Product product) =>
+            app.MapPost("/products", async (CatalogDbContext db, Product product, HttpContext httpContext) =>
             {
+                var tenantId = httpContext.User.FindFirst("tenant_id")?.Value;
+                if (tenantId == null)
+                {
+                    return Results.Unauthorized();
+                }
+                Guid tenantGuid = Guid.Parse(tenantId);
+                product.TenantId = tenantGuid;
+
                 db.Products.Add(product);
                 await db.SaveChangesAsync();
                 return Results.Created($"/products/{product.Id}", product);
-            });
+            }).RequireAuthorization();
         }
     }
 }
