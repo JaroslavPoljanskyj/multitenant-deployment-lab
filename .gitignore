@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # lokální instrukce pro Claude Code
 CLAUDE.md
+
+# Lokalni .http testovaci soubory (obsahuji natvrdo vepsane JWT tokeny)
+*.http
