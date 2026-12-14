@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace Catalog.Api.Tests
 {
@@ -96,5 +97,5 @@ namespace Catalog.Api.Tests
         }
     }
 
-    public record ProductPriceResponse(Guid Id, decimal Price);
+    public record ProductPriceResponse(Guid Id, [property: JsonPropertyName("unitPrice")] decimal Price);
 }
