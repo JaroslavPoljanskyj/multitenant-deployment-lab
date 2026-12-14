@@ -1,6 +1,7 @@
 using Orders.Api.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Orders.Api.Endpoints;
+using Prometheus;
 
 namespace Orders.Api
 {
@@ -38,6 +39,23 @@ namespace Orders.Api
 
             var app = builder.Build();
 
+            var appVersion = builder.Configuration["APP_VERSION"] ?? "unknown";
+            var requestCounter = Metrics.CreateCounter(
+                "http_requests_total",
+                "Celkovy pocet HTTP pozadavku podle verze sluzby a vysledku.",
+                new CounterConfiguration
+                {
+                    LabelNames = new[] { "version", "status_code" }
+                });
+
+            app.Use(async (context, next) =>
+            {
+                context.Response.Headers["X-App-Version"] = appVersion;
+                await next();
+                requestCounter.WithLabels(appVersion, context.Response.StatusCode.ToString()).Inc();
+            });
+
+            app.MapMetrics();
             app.MapOrderEndpoints();
 
             if (app.Environment.IsDevelopment())
