@@ -17,7 +17,7 @@ services:
       dockerfile: src/Catalog.Api/Dockerfile
     container_name: catalog_api_container
     environment:
-      APP_VERSION: v1
+      APP_VERSION: s1
       ConnectionStrings__CatalogDb: Host=postgres;Port=5432;Database=CatalogDb;Username=catalog_api;Password=${CATALOG_DB_PASSWORD}
       Jwt__SigningKey: ${JWT_SIGNING_KEY}
     ports:
