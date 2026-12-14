@@ -66,5 +66,35 @@ namespace Catalog.Api.Tests
             Assert.Empty(products);
         }
 
+        [Fact]
+        public async Task UpdateProductPrice_UpdatesPriceAndReturnsIdAndPrice()
+        {
+            var client = _factory.CreateClient();
+
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+                CatalogApiFactory.CreateTokenForTenant(CatalogApiFactory.TenantA));
+
+            var response = await client.PutAsJsonAsync($"/products/{_factory.ProductAId}/price", new { price = 149.50m });
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<ProductPriceResponse>();
+            Assert.Equal(_factory.ProductAId, body!.Id);
+            Assert.Equal(149.50m, body.Price);
+        }
+
+        [Fact]
+        public async Task UpdateProductPrice_ReturnsNotFound_ForOtherTenantsProduct()
+        {
+            var client = _factory.CreateClient();
+
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+                CatalogApiFactory.CreateTokenForTenant(CatalogApiFactory.TenantA));
+
+            var response = await client.PutAsJsonAsync($"/products/{_factory.ProductBId}/price", new { price = 1m });
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
     }
+
+    public record ProductPriceResponse(Guid Id, decimal Price);
 }

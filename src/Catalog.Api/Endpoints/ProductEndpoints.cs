@@ -40,6 +40,23 @@ namespace Catalog.Api.Endpoints
                 return Results.Created($"/products/{product.Id}", product);
 
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
+
+            app.MapPut("/products/{id}/price", async (CatalogDbContext db, Guid id, UpdateProductPriceRequest request) =>
+            {
+                var product = await db.Products.FindAsync(id);
+                if (product == null)
+                {
+                    return Results.NotFound();
+                }
+
+                product.Price = request.Price;
+                await db.SaveChangesAsync();
+
+                return Results.Ok(new { product.Id, product.Price });
+
+            }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
         }
     }
+
+    public record UpdateProductPriceRequest(decimal Price);
 }
