@@ -1,4 +1,4 @@
-services: 
+services:
   postgres:
     image: postgres:16
     container_name: postgres_container
@@ -6,10 +6,40 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
-    ports: 
+    ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+
+  catalog-api:
+    build:
+      context: .
+      dockerfile: src/Catalog.Api/Dockerfile
+    container_name: catalog_api_container
+    environment:
+      APP_VERSION: v1
+      ConnectionStrings__CatalogDb: Host=postgres;Port=5432;Database=CatalogDb;Username=catalog_api;Password=${CATALOG_DB_PASSWORD}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY}
+    ports:
+      - "5160:8080"
+    depends_on:
+      - postgres
+
+  orders-api:
+    build:
+      context: .
+      dockerfile: src/Orders.Api/Dockerfile
+    container_name: orders_api_container
+    environment:
+      APP_VERSION: v1
+      ConnectionStrings__OrdersDb: Host=postgres;Port=5432;Database=OrdersDb;Username=orders_api;Password=${ORDERS_DB_PASSWORD}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY}
+      CatalogApi__BaseUrl: http://catalog-api:8080
+    ports:
+      - "5170:8080"
+    depends_on:
+      - postgres
+      - catalog-api
 
 volumes:
   postgres_data:
