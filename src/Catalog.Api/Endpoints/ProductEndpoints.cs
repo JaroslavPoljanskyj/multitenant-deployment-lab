@@ -22,6 +22,12 @@ namespace Catalog.Api.Endpoints
                 {
                     return Results.NotFound();
                 }
+
+                if (IsAffectedByS2Bug(product.Id))
+                {
+                    return Results.StatusCode(StatusCodes.Status500InternalServerError);
+                }
+
                 return Results.Ok(product);
 
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
@@ -56,6 +62,9 @@ namespace Catalog.Api.Endpoints
 
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
         }
+
+        private static bool IsAffectedByS2Bug(Guid productId) =>
+            productId.ToByteArray()[15] % 5 == 0;
     }
 
     public record UpdateProductPriceRequest(decimal Price);
