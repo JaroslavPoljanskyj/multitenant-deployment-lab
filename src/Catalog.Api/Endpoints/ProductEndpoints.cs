@@ -11,7 +11,7 @@ namespace Catalog.Api.Endpoints
             app.MapGet("/products", async (CatalogDbContext db) =>
             {
                 var items = await db.Products.ToListAsync();
-                return Results.Ok(items);
+                return Results.Ok(items.Select(ToResponse));
 
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
 
@@ -22,7 +22,7 @@ namespace Catalog.Api.Endpoints
                 {
                     return Results.NotFound();
                 }
-                return Results.Ok(product);
+                return Results.Ok(ToResponse(product));
 
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
 
@@ -56,7 +56,12 @@ namespace Catalog.Api.Endpoints
 
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
         }
+
+        private static ProductResponse ToResponse(Product product) =>
+            new(product.Id, product.TenantId, product.Name, product.Price, Description: null);
     }
 
     public record UpdateProductPriceRequest(decimal Price);
+
+    public record ProductResponse(Guid Id, Guid TenantId, string Name, decimal Price, string? Description);
 }
