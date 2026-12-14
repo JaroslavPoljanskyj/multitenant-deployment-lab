@@ -33,7 +33,8 @@ namespace Catalog.Api.Migrations
                         .HasColumnType("text");
 
                     b.Property<decimal>("Price")
-                        .HasColumnType("numeric");
+                        .HasColumnType("numeric")
+                        .HasColumnName("UnitPrice");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
