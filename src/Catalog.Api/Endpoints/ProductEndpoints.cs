@@ -1,6 +1,7 @@
 ﻿using Catalog.Api.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Catalog.Api.Domain;
+using System.Text.Json.Serialization;
 
 namespace Catalog.Api.Endpoints
 {
@@ -11,7 +12,7 @@ namespace Catalog.Api.Endpoints
             app.MapGet("/products", async (CatalogDbContext db) =>
             {
                 var items = await db.Products.ToListAsync();
-                return Results.Ok(items);
+                return Results.Ok(items.Select(ToResponse));
 
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
 
@@ -22,7 +23,7 @@ namespace Catalog.Api.Endpoints
                 {
                     return Results.NotFound();
                 }
-                return Results.Ok(product);
+                return Results.Ok(ToResponse(product));
 
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
 
@@ -37,7 +38,7 @@ namespace Catalog.Api.Endpoints
 
                 db.Products.Add(product);
                 await db.SaveChangesAsync();
-                return Results.Created($"/products/{product.Id}", product);
+                return Results.Created($"/products/{product.Id}", ToResponse(product));
 
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
 
@@ -52,11 +53,20 @@ namespace Catalog.Api.Endpoints
                 product.Price = request.Price;
                 await db.SaveChangesAsync();
 
-                return Results.Ok(new { product.Id, product.Price });
+                return Results.Ok(new { product.Id, UnitPrice = product.Price });
 
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
         }
+
+        private static ProductResponse ToResponse(Product product) =>
+            new(product.Id, product.TenantId, product.Name, product.Price);
     }
 
     public record UpdateProductPriceRequest(decimal Price);
+
+    public record ProductResponse(
+        Guid Id,
+        Guid TenantId,
+        string Name,
+        [property: JsonPropertyName("unitPrice")] decimal Price);
 }
