@@ -39,7 +39,10 @@ namespace Orders.Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Orders");
+                    b.ToTable("Orders", t =>
+                        {
+                            t.HasCheckConstraint("CK_Orders_Price_Positive", "\"Price\" > 0");
+                        });
                 });
 #pragma warning restore 612, 618
         }

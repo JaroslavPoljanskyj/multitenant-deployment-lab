@@ -24,14 +24,42 @@ namespace Orders.Api.Endpoints
                 return Results.Ok(order);
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
 
-            app.MapPost("/orders", async (OrdersDbContext db, Order order, HttpContext httpContext) =>
+            app.MapPost("/orders", async (OrdersDbContext db, CatalogApiClient catalogApiClient, CreateOrderRequest request, HttpContext httpContext) =>
             {
                 var tenantId = httpContext.User.FindFirst("tenant_id")?.Value;
                 if (tenantId == null)
                 {
                     return Results.Unauthorized();
                 }
-                order.TenantId = Guid.Parse(tenantId);
+
+                var authorizationHeader = httpContext.Request.Headers["Authorization"].ToString();
+
+                ProductDto? product;
+                try
+                {
+                    product = await catalogApiClient.GetProductAsync(request.ProductId, authorizationHeader);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+                {
+                    return Results.StatusCode(StatusCodes.Status502BadGateway);
+                }
+
+                if (product == null)
+                {
+                    return Results.NotFound();
+                }
+
+                if (product.Price <= 0)
+                {
+                    return Results.StatusCode(StatusCodes.Status502BadGateway);
+                }
+
+                var order = new Order
+                {
+                    TenantId = Guid.Parse(tenantId),
+                    ProductId = request.ProductId,
+                    Price = product.Price
+                };
 
                 db.Orders.Add(order);
                 await db.SaveChangesAsync();
@@ -39,4 +67,6 @@ namespace Orders.Api.Endpoints
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
         }
     }
+
+    public record CreateOrderRequest(Guid ProductId);
 }

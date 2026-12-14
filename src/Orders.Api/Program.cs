@@ -16,6 +16,12 @@ namespace Orders.Api
 
             builder.Services.AddHealthChecks();
 
+            builder.Services.AddHttpClient<CatalogApiClient>(client =>
+            {
+                client.BaseAddress = new Uri(builder.Configuration["CatalogApi:BaseUrl"]
+                    ?? throw new InvalidOperationException("CatalogApi:BaseUrl is not configured."));
+            });
+
             builder.Services.AddAuthorization();
             builder.Services.AddAuthentication("Bearer").AddJwtBearer(options =>
             {

@@ -10,5 +10,11 @@ namespace Orders.Api.Infrastructure
         }
 
         public DbSet<Order> Orders => Set<Order>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Order>()
+                .ToTable(t => t.HasCheckConstraint("CK_Orders_Price_Positive", "\"Price\" > 0"));
+        }
     }
 }
