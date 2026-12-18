@@ -21,6 +21,9 @@ spec:
     metadata:
       labels:
         app: orders-api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
     spec:
       containers:
         - name: orders-api
