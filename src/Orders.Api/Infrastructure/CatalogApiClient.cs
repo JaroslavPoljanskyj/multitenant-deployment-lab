@@ -16,7 +16,7 @@ namespace Orders.Api.Infrastructure
 
         public async Task<ProductDto?> GetProductAsync(Guid productId, string authorizationHeaderValue)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"/products/{productId}");
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"products/{productId}");
             request.Headers.TryAddWithoutValidation("Authorization", authorizationHeaderValue);
 
             var response = await _httpClient.SendAsync(request);
