@@ -1,0 +1,69 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: catalog-rollback-safety-net
+spec:
+  args:
+    - name: canary-hash
+  metrics:
+    - name: catalog-new-version-errors
+      interval: 10s
+      failureLimit: 0
+      successCondition: "len(result) == 0"
+      provider:
+        prometheus:
+          address: http://prometheus.default.svc.cluster.local:9090
+          query: |
+            (
+              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[30s]))
+              /
+              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[30s]))
+            ) > 0.01
+            and
+            (
+              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[30s] offset 10s))
+              /
+              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[30s] offset 10s))
+            ) > 0.01
+    - name: orders-errors
+      interval: 10s
+      failureLimit: 0
+      successCondition: "len(result) == 0"
+      provider:
+        prometheus:
+          address: http://prometheus.default.svc.cluster.local:9090
+          query: |
+            (
+              sum(rate(http_requests_total{app="orders-api", status_code=~"5.."}[30s]))
+              /
+              sum(rate(http_requests_total{app="orders-api"}[30s]))
+            ) > 0.01
+            and
+            (
+              sum(rate(http_requests_total{app="orders-api", status_code=~"5.."}[30s] offset 10s))
+              /
+              sum(rate(http_requests_total{app="orders-api"}[30s] offset 10s))
+            ) > 0.01
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: catalog-canary-step-gate
+spec:
+  args:
+    - name: canary-hash
+  metrics:
+    - name: catalog-new-version-error-rate
+      initialDelay: 30s
+      interval: 10s
+      count: 2
+      # POZNÁMKA: chybí podmínka "nová verze obsloužila minimální počet požadavků"
+      # (CLAUDE.md: "stanoví pilot") - zatím záměrně vynecháno, viz rozhodnutí v konverzaci.
+      successCondition: "len(result) == 0 or result[0] <= 0.01"
+      provider:
+        prometheus:
+          address: http://prometheus.default.svc.cluster.local:9090
+          query: |
+            sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[30s]))
+            /
+            sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[30s]))

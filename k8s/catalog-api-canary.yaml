@@ -63,11 +63,36 @@ spec:
       trafficRouting:
         traefik:
           weightedTraefikServiceName: catalog-api-weighted
+      analysis:
+        templates:
+          - templateName: catalog-rollback-safety-net
+        args:
+          - name: canary-hash
+            valueFrom:
+              podTemplateHashValue: Latest
       steps:
         - setWeight: 5
-        - pause: {}
+        - analysis:
+            templates:
+              - templateName: catalog-canary-step-gate
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
         - setWeight: 25
-        - pause: {}
+        - analysis:
+            templates:
+              - templateName: catalog-canary-step-gate
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
         - setWeight: 50
-        - pause: {}
+        - analysis:
+            templates:
+              - templateName: catalog-canary-step-gate
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
         - setWeight: 100
