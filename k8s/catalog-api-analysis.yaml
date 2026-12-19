@@ -57,8 +57,7 @@ spec:
       initialDelay: 30s
       interval: 10s
       count: 2
-      # POZNÁMKA: chybí podmínka "nová verze obsloužila minimální počet požadavků"
-      # (CLAUDE.md: "stanoví pilot") - zatím záměrně vynecháno, viz rozhodnutí v konverzaci.
+      # TODO: chybí podmínka na minimální počet obsloužených požadavků nové verze.
       successCondition: "len(result) == 0 or result[0] <= 0.01"
       provider:
         prometheus:
