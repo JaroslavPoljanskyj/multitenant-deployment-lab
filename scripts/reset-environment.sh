@@ -56,6 +56,17 @@ echo "== Resetuji CatalogDb (schéma + data) =="
 dotnet ef database update 0 --project src/Catalog.Api --startup-project src/Catalog.Api --connection "$CATALOG_DB_CONNECTION"
 dotnet ef database update $CATALOG_MIGRATION --project src/Catalog.Api --startup-project src/Catalog.Api --connection "$CATALOG_DB_CONNECTION"
 
+echo "== Zakládám pevný vzorek produktů pro test Blue/Green před přepnutím =="
+# Deterministická ID, mimo skupinu zasaženou chybou S2 (IsAffectedByS2Bug: poslední bajt % 5 == 0)
+# - zde je poslední bajt 1/2/3, takže vzorek zůstává mimo bug bez ohledu na scénář.
+POSTGRES_POD="$(kubectl get pod -l app=postgres -o jsonpath='{.items[0].metadata.name}')"
+kubectl exec -i "$POSTGRES_POD" -- psql -U Jerry -d CatalogDb -c "
+INSERT INTO \"Products\" (\"Id\", \"TenantId\", \"Name\", \"Price\") VALUES
+  ('00000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 'bluegreen-smoke-1', 10.00),
+  ('00000000-0000-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111', 'bluegreen-smoke-2', 20.00),
+  ('00000000-0000-0000-0000-000000000003', '11111111-1111-1111-1111-111111111111', 'bluegreen-smoke-3', 30.00);
+"
+
 echo "== Resetuji OrdersDb (schéma + data) =="
 dotnet ef database update 0 --project src/Orders.Api --startup-project src/Orders.Api --connection "$ORDERS_DB_CONNECTION"
 dotnet ef database update $ORDERS_MIGRATION --project src/Orders.Api --startup-project src/Orders.Api --connection "$ORDERS_DB_CONNECTION"

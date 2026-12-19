@@ -14,11 +14,28 @@ spec:
             - key: Authorization
               value: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEiLCJuYmYiOjE3OTY3MTQ5OTcsImV4cCI6MTk1NDQ4MTM5NywiaWF0IjoxNzk2NzE0OTk3fQ.mcljY7Y84zMxW1m6NZ4Mk1Wk4LzdyRnGmOjnzrOfRQU"
       successCondition: "true"
-    - name: preview-product-detail
-      # TODO: natvrdo zvolené ID jednoho testovacího produktu - nahradit skutečným pevným vzorkem.
+    # Pevný vzorek pro detail produktu (viz scripts/reset-environment.sh, kde se tyto 3
+    # produkty zakládají s deterministickými ID) - mimo skupinu zasaženou chybou S2.
+    - name: preview-product-detail-1
       provider:
         web:
-          url: "{{args.preview-url}}/products/01a28805-422e-7cb8-b420-0741a6be3b7a"
+          url: "{{args.preview-url}}/products/00000000-0000-0000-0000-000000000001"
+          headers:
+            - key: Authorization
+              value: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEiLCJuYmYiOjE3OTY3MTQ5OTcsImV4cCI6MTk1NDQ4MTM5NywiaWF0IjoxNzk2NzE0OTk3fQ.mcljY7Y84zMxW1m6NZ4Mk1Wk4LzdyRnGmOjnzrOfRQU"
+      successCondition: "true"
+    - name: preview-product-detail-2
+      provider:
+        web:
+          url: "{{args.preview-url}}/products/00000000-0000-0000-0000-000000000002"
+          headers:
+            - key: Authorization
+              value: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEiLCJuYmYiOjE3OTY3MTQ5OTcsImV4cCI6MTk1NDQ4MTM5NywiaWF0IjoxNzk2NzE0OTk3fQ.mcljY7Y84zMxW1m6NZ4Mk1Wk4LzdyRnGmOjnzrOfRQU"
+      successCondition: "true"
+    - name: preview-product-detail-3
+      provider:
+        web:
+          url: "{{args.preview-url}}/products/00000000-0000-0000-0000-000000000003"
           headers:
             - key: Authorization
               value: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEiLCJuYmYiOjE3OTY3MTQ5OTcsImV4cCI6MTk1NDQ4MTM5NywiaWF0IjoxNzk2NzE0OTk3fQ.mcljY7Y84zMxW1m6NZ4Mk1Wk4LzdyRnGmOjnzrOfRQU"
