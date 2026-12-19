@@ -18,7 +18,7 @@ spec:
       # TODO: natvrdo zvolené ID jednoho testovacího produktu - nahradit skutečným pevným vzorkem.
       provider:
         web:
-          url: "{{args.preview-url}}/products/01a2761a-7b69-77f7-bdb5-b5951743623c"
+          url: "{{args.preview-url}}/products/01a28805-422e-7cb8-b420-0741a6be3b7a"
           headers:
             - key: Authorization
               value: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEiLCJuYmYiOjE3OTY3MTQ5OTcsImV4cCI6MTk1NDQ4MTM5NywiaWF0IjoxNzk2NzE0OTk3fQ.mcljY7Y84zMxW1m6NZ4Mk1Wk4LzdyRnGmOjnzrOfRQU"
