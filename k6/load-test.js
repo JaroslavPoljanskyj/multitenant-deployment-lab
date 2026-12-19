@@ -95,7 +95,9 @@ export function setup() {
         JSON.stringify({ name: `order-target-${i}`, price }),
         { headers, timeout: TIMEOUT }
       );
-      orderTargets.push({ id: res.json('id'), price });
+      const id = res.json('id');
+      orderTargets.push({ id, price });
+      console.log(JSON.stringify({ type: 'product', tenantId: tenant.id, productId: id, price, timestamp: Date.now() }));
     }
 
     const updateSlots = [];
@@ -106,7 +108,9 @@ export function setup() {
         JSON.stringify({ name: `update-slot-${i}`, price }),
         { headers, timeout: TIMEOUT }
       );
-      updateSlots.push(res.json('id'));
+      const id = res.json('id');
+      updateSlots.push(id);
+      console.log(JSON.stringify({ type: 'product', tenantId: tenant.id, productId: id, price, timestamp: Date.now() }));
     }
 
     return { orderTargets, updateSlots };
@@ -150,6 +154,7 @@ export function run(data) {
           orderId: res.json('id'),
           productId: target.id,
           expectedPrice: target.price,
+          timestamp: Date.now(),
         })
       );
     }
@@ -169,7 +174,9 @@ export function run(data) {
     });
     check(res, { 'create 2xx': (r) => r.status >= 200 && r.status < 300 });
     if (res.status >= 200 && res.status < 300) {
-      console.log(JSON.stringify({ type: 'product', tenantId: tenant.id, productId: res.json('id'), price }));
+      console.log(
+        JSON.stringify({ type: 'product', tenantId: tenant.id, productId: res.json('id'), price, timestamp: Date.now() })
+      );
     }
   } else {
     const slotIndex = exec.scenario.iterationInTest % pool.updateSlots.length;
@@ -182,7 +189,9 @@ export function run(data) {
     });
     check(res, { 'update 2xx': (r) => r.status >= 200 && r.status < 300 });
     if (res.status >= 200 && res.status < 300) {
-      console.log(JSON.stringify({ type: 'product', tenantId: tenant.id, productId, price }));
+      console.log(
+        JSON.stringify({ type: 'product', tenantId: tenant.id, productId, price, timestamp: Date.now() })
+      );
     }
   }
 }

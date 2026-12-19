@@ -8,4 +8,5 @@
   <Project Path="tools/TokenGenerator/TokenGenerator.csproj" Id="50a84ae5-1d17-4526-b0b7-d765e5446248" />
   <Project Path="src/Orders.Api/Orders.Api.csproj" />
   <Project Path="tests/Orders.Api.Tests/Orders.Api.Tests.csproj" />
+  <Project Path="tools/IntegrityCheck/IntegrityCheck.csproj" />
 </Solution>
