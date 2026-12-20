@@ -52,17 +52,42 @@ metadata:
 spec:
   args:
     - name: canary-hash
+    # TODO: hodnotu stanoví pilot (CLAUDE.md, tabulka 6) - placeholder níže v
+    # k8s/catalog-api-canary.yaml nutně dolaď před reálným měřením.
+    - name: min-requests
   metrics:
+    # len(result) == 0 nastává jen při úplné absenci dat (metrika ještě nemá žádný
+    # vzorek); jinak result[0] může být i NaN (0/0 u rate) - obojí musí vypadnout
+    # jako Inconclusive, proto zde nestačí jen samotné successCondition bez
+    # odpovídajícího failureCondition (bez něj by cokoli mimo successCondition bylo
+    # Failed, ne Inconclusive).
     - name: catalog-new-version-error-rate
       initialDelay: 30s
       interval: 10s
       count: 2
-      # TODO: chybí podmínka na minimální počet obsloužených požadavků nové verze.
-      successCondition: "len(result) == 0 or result[0] <= 0.01"
+      successCondition: "len(result) > 0 and result[0] <= 0.01"
+      failureCondition: "len(result) > 0 and result[0] > 0.01"
+      provider:
+        prometheus:
+          address: http://prometheus.default.svc.cluster.local:9090
+          # "status_code=~5.." vzniká v Prometheu líně (jen po první 5xx odpovědi) -
+          # bez "or vector(0)" by zdravý běh bez jediné chyby měl čitatel navždy
+          # prázdný (ne 0) a metrika by zůstala Inconclusive navěky, i když je vše v pořádku.
+          query: |
+            (
+              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[30s]))
+              or vector(0)
+            )
+            /
+            sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[30s]))
+    - name: catalog-new-version-request-count
+      initialDelay: 30s
+      interval: 10s
+      count: 2
+      successCondition: "len(result) > 0 and result[0] >= {{args.min-requests}}"
+      failureCondition: "len(result) > 0 and result[0] < {{args.min-requests}}"
       provider:
         prometheus:
           address: http://prometheus.default.svc.cluster.local:9090
           query: |
-            sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[30s]))
-            /
-            sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[30s]))
+            sum(increase(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[30s]))

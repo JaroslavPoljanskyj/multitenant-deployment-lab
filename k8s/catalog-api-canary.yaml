@@ -79,6 +79,9 @@ spec:
               - name: canary-hash
                 valueFrom:
                   podTemplateHashValue: Latest
+              # TODO: placeholder - skutečnou hodnotu stanoví pilot (CLAUDE.md, tabulka 6).
+              - name: min-requests
+                value: "1"
         - setWeight: 25
         - analysis:
             templates:
@@ -87,6 +90,9 @@ spec:
               - name: canary-hash
                 valueFrom:
                   podTemplateHashValue: Latest
+              # TODO: placeholder - skutečnou hodnotu stanoví pilot (CLAUDE.md, tabulka 6).
+              - name: min-requests
+                value: "1"
         - setWeight: 50
         - analysis:
             templates:
@@ -95,4 +101,7 @@ spec:
               - name: canary-hash
                 valueFrom:
                   podTemplateHashValue: Latest
+              # TODO: placeholder - skutečnou hodnotu stanoví pilot (CLAUDE.md, tabulka 6).
+              - name: min-requests
+                value: "1"
         - setWeight: 100
