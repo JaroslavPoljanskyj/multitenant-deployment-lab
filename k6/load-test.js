@@ -1,8 +1,11 @@
 // Spuštění (zapíše potvrzené zápisy jako NDJSON do confirmed-writes.ndjson,
-// souhrn běhu zvlášť do summary.txt):
+// souhrn běhu zvlášť do summary.txt). Tokeny tenantů se berou z k6/.env
+// (viz k6/.env.example) - do gitu se necommitují:
 //
+//   set -a; source k6/.env; set +a
 //   docker run --rm -v <cesta k této složce>:/scripts \
 //     -e BASE_URL=http://host.docker.internal:5100 \
+//     -e TENANT1_TOKEN -e TENANT2_TOKEN -e TENANT3_TOKEN \
 //     --add-host=host.docker.internal:host-gateway \
 //     grafana/k6 run --log-format raw --quiet /scripts/load-test.js \
 //     2> confirmed-writes.ndjson 1> summary.txt
@@ -26,21 +29,9 @@ const OP_WEIGHTS = { list: 0.5, order: 0.25, writeProduct: 0.25 };
 const WRITE_CREATE_VS_UPDATE = 0.5;
 
 const TENANTS = [
-  {
-    id: '11111111-1111-1111-1111-111111111111',
-    token:
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEiLCJuYmYiOjE3OTc2OTg0NDAsImV4cCI6MTk1NTQ2NDg0MCwiaWF0IjoxNzk3Njk4NDQwfQ.T-aKjLpZlYdPg0sYLyyvDMErM96k9Ab9yQZvtjycGyM',
-  },
-  {
-    id: '22222222-2222-2222-2222-222222222222',
-    token:
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIyMjIyMjIyMi0yMjIyLTIyMjItMjIyMi0yMjIyMjIyMjIyMjIiLCJuYmYiOjE3OTc2OTg0NDEsImV4cCI6MTk1NTQ2NDg0MSwiaWF0IjoxNzk3Njk4NDQxfQ.cTOTJ_u-4EEazE-z1r_oNdRYdgfOM260TGn6MmWQVGI',
-  },
-  {
-    id: '33333333-3333-3333-3333-333333333333',
-    token:
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIzMzMzMzMzMy0zMzMzLTMzMzMtMzMzMy0zMzMzMzMzMzMzMzMiLCJuYmYiOjE3OTc2OTg0NDEsImV4cCI6MTk1NTQ2NDg0MSwiaWF0IjoxNzk3Njk4NDQxfQ.nDADjjRz0rJGEMnkNpLrXynttrCVzneldDobM-tWfZI',
-  },
+  { id: '11111111-1111-1111-1111-111111111111', token: __ENV.TENANT1_TOKEN },
+  { id: '22222222-2222-2222-2222-222222222222', token: __ENV.TENANT2_TOKEN },
+  { id: '33333333-3333-3333-3333-333333333333', token: __ENV.TENANT3_TOKEN },
 ];
 
 export const options = {

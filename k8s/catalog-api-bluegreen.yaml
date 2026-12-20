@@ -12,17 +12,19 @@ spec:
           url: "{{args.preview-url}}/products"
           headers:
             - key: Authorization
-              value: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEiLCJuYmYiOjE3OTY3MTQ5OTcsImV4cCI6MTk1NDQ4MTM5NywiaWF0IjoxNzk2NzE0OTk3fQ.mcljY7Y84zMxW1m6NZ4Mk1Wk4LzdyRnGmOjnzrOfRQU"
+              value: "Bearer __TENANT1_SMOKE_TEST_TOKEN__"
       successCondition: "true"
     # Pevný vzorek pro detail produktu (viz scripts/reset-environment.sh, kde se tyto 3
     # produkty zakládají s deterministickými ID) - mimo skupinu zasaženou chybou S2.
+    # __TENANT1_SMOKE_TEST_TOKEN__ nahrazuje scripts/reset-environment.sh hodnotou
+    # z k8s/.env (do gitu se necommituje, viz k8s/.env.example).
     - name: preview-product-detail-1
       provider:
         web:
           url: "{{args.preview-url}}/products/00000000-0000-0000-0000-000000000001"
           headers:
             - key: Authorization
-              value: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEiLCJuYmYiOjE3OTY3MTQ5OTcsImV4cCI6MTk1NDQ4MTM5NywiaWF0IjoxNzk2NzE0OTk3fQ.mcljY7Y84zMxW1m6NZ4Mk1Wk4LzdyRnGmOjnzrOfRQU"
+              value: "Bearer __TENANT1_SMOKE_TEST_TOKEN__"
       successCondition: "true"
     - name: preview-product-detail-2
       provider:
@@ -30,7 +32,7 @@ spec:
           url: "{{args.preview-url}}/products/00000000-0000-0000-0000-000000000002"
           headers:
             - key: Authorization
-              value: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEiLCJuYmYiOjE3OTY3MTQ5OTcsImV4cCI6MTk1NDQ4MTM5NywiaWF0IjoxNzk2NzE0OTk3fQ.mcljY7Y84zMxW1m6NZ4Mk1Wk4LzdyRnGmOjnzrOfRQU"
+              value: "Bearer __TENANT1_SMOKE_TEST_TOKEN__"
       successCondition: "true"
     - name: preview-product-detail-3
       provider:
@@ -38,7 +40,7 @@ spec:
           url: "{{args.preview-url}}/products/00000000-0000-0000-0000-000000000003"
           headers:
             - key: Authorization
-              value: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZW5hbnRfaWQiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEiLCJuYmYiOjE3OTY3MTQ5OTcsImV4cCI6MTk1NDQ4MTM5NywiaWF0IjoxNzk2NzE0OTk3fQ.mcljY7Y84zMxW1m6NZ4Mk1Wk4LzdyRnGmOjnzrOfRQU"
+              value: "Bearer __TENANT1_SMOKE_TEST_TOKEN__"
       successCondition: "true"
 ---
 apiVersion: argoproj.io/v1alpha1

@@ -10,11 +10,16 @@ namespace Catalog.Api.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql(@"
+            // Heslo role catalog_api: v reálném prostředí přes CATALOG_DB_PASSWORD
+            // (k8s/.env, viz k8s/.env.example - nastavuje ho scripts/reset-environment.sh).
+            // Záložní hodnota níže slouží jen Testcontainers testům (CatalogApiFactory),
+            // kde běží proti jednorázovému kontejneru Postgres zahozenému po testu.
+            var catalogApiPassword = Environment.GetEnvironmentVariable("CATALOG_DB_PASSWORD") ?? "catalogDb";
+            migrationBuilder.Sql($@"
                 DO $$
                 BEGIN
                     IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'catalog_api') THEN
-                        CREATE ROLE catalog_api WITH LOGIN PASSWORD 'catalogDb';
+                        CREATE ROLE catalog_api WITH LOGIN PASSWORD '{catalogApiPassword}';
                     END IF;
                 END
                 $$;

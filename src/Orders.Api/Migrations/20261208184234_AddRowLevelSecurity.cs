@@ -10,11 +10,16 @@ namespace Orders.Api.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql(@"
+            // Heslo role orders_api: v reálném prostředí přes ORDERS_DB_PASSWORD
+            // (k8s/.env, viz k8s/.env.example - nastavuje ho scripts/reset-environment.sh).
+            // Záložní hodnota níže slouží jen Testcontainers testům (OrdersApiFactory),
+            // kde běží proti jednorázovému kontejneru Postgres zahozenému po testu.
+            var ordersApiPassword = Environment.GetEnvironmentVariable("ORDERS_DB_PASSWORD") ?? "ordersDb";
+            migrationBuilder.Sql($@"
                 DO $$
                 BEGIN
                     IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'orders_api') THEN
-                        CREATE ROLE orders_api WITH LOGIN PASSWORD 'ordersDb';
+                        CREATE ROLE orders_api WITH LOGIN PASSWORD '{ordersApiPassword}';
                     END IF;
                 END
                 $$;

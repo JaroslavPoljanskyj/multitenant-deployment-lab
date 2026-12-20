@@ -30,8 +30,17 @@ case "$STRATEGY" in
   *) usage ;;
 esac
 
-CATALOG_DB_CONNECTION="${CATALOG_DB_CONNECTION:-Host=localhost;Port=5432;Database=CatalogDb;Username=Jerry;Password=CatalogPSGpass}"
-ORDERS_DB_CONNECTION="${ORDERS_DB_CONNECTION:-Host=localhost;Port=5432;Database=OrdersDb;Username=Jerry;Password=CatalogPSGpass}"
+ENV_FILE="$(dirname "$0")/../k8s/.env"
+if [[ ! -f "$ENV_FILE" ]]; then
+  echo "Chybí $ENV_FILE - zkopíruj k8s/.env.example na k8s/.env a vyplň skutečné hodnoty." >&2
+  exit 1
+fi
+set -a
+source "$ENV_FILE"
+set +a
+
+CATALOG_DB_CONNECTION="${CATALOG_DB_CONNECTION:-Host=localhost;Port=5432;Database=CatalogDb;Username=Jerry;Password=$POSTGRES_SUPERUSER_PASSWORD}"
+ORDERS_DB_CONNECTION="${ORDERS_DB_CONNECTION:-Host=localhost;Port=5432;Database=OrdersDb;Username=Jerry;Password=$POSTGRES_SUPERUSER_PASSWORD}"
 
 echo "== Mažu dřívější workload catalog-api (bez ohledu na předchozí strategii) =="
 kubectl delete deployment catalog-api --ignore-not-found
@@ -41,7 +50,7 @@ echo "== Nasazuji čistou verzi v1 pro strategii: $STRATEGY =="
 case "$STRATEGY" in
   recreate)  kubectl apply -f k8s/catalog-api-recreate.yaml ;;
   rolling)   kubectl apply -f k8s/catalog-api-rolling.yaml ;;
-  bluegreen) kubectl apply -f k8s/catalog-api-bluegreen.yaml ;;
+  bluegreen) sed "s|__TENANT1_SMOKE_TEST_TOKEN__|$TENANT1_SMOKE_TEST_TOKEN|g" k8s/catalog-api-bluegreen.yaml | kubectl apply -f - ;;
   canary)    kubectl apply -f k8s/catalog-api-canary.yaml ;;
 esac
 

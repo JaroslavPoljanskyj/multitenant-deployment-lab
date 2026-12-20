@@ -1,8 +1,0 @@
-apiVersion: v1
-kind: Secret
-metadata:
-  name: catalog-api-secrets
-type: Opaque
-stringData:
-  ConnectionStrings__CatalogDb: "Host=postgres;Port=5432;Database=CatalogDb;Username=catalog_api;Password=catalogDb"
-  Jwt__SigningKey: "7f9b99e03ef4a04e16708196d31877f97ff45ebfe34337f2ecfec9a82276f8cd7accfbcb6c785e2775b85b6ec8db818c"

@@ -8,8 +8,8 @@
 //
 // Použití:
 //   IntegrityCheck <cesta k NDJSON souboru>
-//   (připojovací řetězce přes CATALOG_DB_CONNECTION / ORDERS_DB_CONNECTION, jinak výchozí
-//   localhost:5432 pro oba)
+//   (připojovací řetězce povinně přes CATALOG_DB_CONNECTION / ORDERS_DB_CONNECTION -
+//   heslo je v k8s/.env, který se do gitu necommituje, viz k8s/.env.example)
 //
 // Pozor: pokud na stejném stroji zároveň běží lokální docker-compose Postgres
 // (vývojové prostředí z dřívějších milníků), obsazuje stejný port 5432 a připojení
@@ -28,9 +28,9 @@ if (args.Length < 1)
 var writesPath = args[0];
 
 var catalogConnectionString = Environment.GetEnvironmentVariable("CATALOG_DB_CONNECTION")
-    ?? "Host=localhost;Port=5432;Database=CatalogDb;Username=Jerry;Password=CatalogPSGpass";
+    ?? throw new InvalidOperationException("Chybí proměnná CATALOG_DB_CONNECTION (viz k8s/.env.example).");
 var ordersConnectionString = Environment.GetEnvironmentVariable("ORDERS_DB_CONNECTION")
-    ?? "Host=localhost;Port=5432;Database=OrdersDb;Username=Jerry;Password=CatalogPSGpass";
+    ?? throw new InvalidOperationException("Chybí proměnná ORDERS_DB_CONNECTION (viz k8s/.env.example).");
 
 var productWrites = new List<ProductWrite>();
 var orderWrites = new List<OrderWrite>();

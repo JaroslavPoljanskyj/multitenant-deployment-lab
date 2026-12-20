@@ -1,13 +1,3 @@
-apiVersion: v1
-kind: Secret
-metadata:
-  name: orders-api-secrets
-type: Opaque
-stringData:
-  ConnectionStrings__OrdersDb: "Host=postgres;Port=5432;Database=OrdersDb;Username=orders_api;Password=ordersDb"
-  Jwt__SigningKey: "7f9b99e03ef4a04e16708196d31877f97ff45ebfe34337f2ecfec9a82276f8cd7accfbcb6c785e2775b85b6ec8db818c"
-  CatalogApi__BaseUrl: "http://traefik.kube-system.svc.cluster.local/catalog-api/"
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
