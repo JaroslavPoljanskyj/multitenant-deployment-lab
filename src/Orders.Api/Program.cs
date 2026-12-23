@@ -52,7 +52,8 @@ namespace Orders.Api
             {
                 context.Response.Headers["X-App-Version"] = appVersion;
                 await next();
-                requestCounter.WithLabels(appVersion, context.Response.StatusCode.ToString()).Inc();
+                if (context.Request.Path != "/health" && context.Request.Path != "/metrics")
+                    requestCounter.WithLabels(appVersion, context.Response.StatusCode.ToString()).Inc();
             });
 
             app.MapMetrics();
