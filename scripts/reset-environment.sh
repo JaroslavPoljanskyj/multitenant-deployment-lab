@@ -62,8 +62,9 @@ else
 fi
 
 echo "== Resetuji CatalogDb (schéma + data) =="
-dotnet ef database update 0 --project src/Catalog.Api --startup-project src/Catalog.Api --connection "$CATALOG_DB_CONNECTION"
-dotnet ef database update $CATALOG_MIGRATION --project src/Catalog.Api --startup-project src/Catalog.Api --connection "$CATALOG_DB_CONNECTION"
+dotnet build src/Catalog.Api
+dotnet ef database update 0 --no-build --project src/Catalog.Api --startup-project src/Catalog.Api --connection "$CATALOG_DB_CONNECTION"
+dotnet ef database update $CATALOG_MIGRATION --no-build --project src/Catalog.Api --startup-project src/Catalog.Api --connection "$CATALOG_DB_CONNECTION"
 
 echo "== Zakládám pevný vzorek produktů pro test Blue/Green před přepnutím =="
 # Deterministická ID, mimo skupinu zasaženou chybou S2 (IsAffectedByS2Bug: poslední bajt % 5 == 0)
@@ -77,7 +78,8 @@ INSERT INTO \"Products\" (\"Id\", \"TenantId\", \"Name\", \"Price\") VALUES
 "
 
 echo "== Resetuji OrdersDb (schéma + data) =="
-dotnet ef database update 0 --project src/Orders.Api --startup-project src/Orders.Api --connection "$ORDERS_DB_CONNECTION"
-dotnet ef database update $ORDERS_MIGRATION --project src/Orders.Api --startup-project src/Orders.Api --connection "$ORDERS_DB_CONNECTION"
+dotnet build src/Orders.Api
+dotnet ef database update 0 --no-build --project src/Orders.Api --startup-project src/Orders.Api --connection "$ORDERS_DB_CONNECTION"
+dotnet ef database update $ORDERS_MIGRATION --no-build --project src/Orders.Api --startup-project src/Orders.Api --connection "$ORDERS_DB_CONNECTION"
 
 echo "== Hotovo =="
