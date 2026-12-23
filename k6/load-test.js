@@ -1,16 +1,18 @@
 // Spuštění (zapíše potvrzené zápisy jako NDJSON do confirmed-writes.ndjson,
-// souhrn běhu zvlášť do summary.txt). Tokeny tenantů se berou z k6/.env
-// (viz k6/.env.example) - do gitu se necommitují:
+// souhrn běhu zvlášť do summary.txt, a kompletní časovou řadu všech požadavků
+// - i neúspěšných - do raw-metrics.json přes vestavěný k6 výstup; z toho se počítá
+// Downtime a podíl neúspěšných požadavků, viz tools/MetricsCompute). Tokeny
+// tenantů se berou z k6/.env (viz k6/.env.example) - do gitu se necommitují:
 //
 //   set -a; source k6/.env; set +a
 //   docker run --rm -v <cesta k této složce>:/scripts \
 //     -e BASE_URL=http://host.docker.internal:5100 \
 //     -e TENANT1_TOKEN -e TENANT2_TOKEN -e TENANT3_TOKEN \
 //     --add-host=host.docker.internal:host-gateway \
-//     grafana/k6 run --log-format raw --quiet /scripts/load-test.js \
+//     grafana/k6 run --log-format raw --quiet --out json=/scripts/raw-metrics.json /scripts/load-test.js \
 //     2> confirmed-writes.ndjson 1> summary.txt
 import http from 'k6/http';
-import { check } from 'k6';
+import { check, sleep } from 'k6';
 import exec from 'k6/execution';
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:5100';
@@ -57,6 +59,18 @@ function authHeaders(token) {
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 }
 
+// Muj navrh: prvni pozadavek z cerstveho k6 kontejneru na host.docker.internal obcas
+// neprojde (studeny start site), i kdyz backend bezi v poradku - tenhle retry je jen
+// v setup() (pred merenym oknem), takze nema vliv na merene metriky.
+function postWithRetry(url, body, headers, maxAttempts = 5) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const res = http.post(url, body, { headers, timeout: TIMEOUT });
+    if (res.body !== null) return res;
+    if (attempt < maxAttempts) sleep(0.5);
+  }
+  throw new Error(`setup: opakovane selhani POST ${url} po ${maxAttempts} pokusech`);
+}
+
 function randomPrice() {
   return Math.round((Math.random() * 490 + 10) * 100) / 100;
 }
@@ -81,10 +95,10 @@ export function setup() {
     const orderTargets = [];
     for (let i = 0; i < ORDER_TARGET_POOL_SIZE; i++) {
       const price = randomPrice();
-      const res = http.post(
+      const res = postWithRetry(
         `${BASE_URL}/catalog-api/products`,
         JSON.stringify({ name: `order-target-${i}`, price }),
-        { headers, timeout: TIMEOUT }
+        headers
       );
       const id = res.json('id');
       orderTargets.push({ id, price });
@@ -94,10 +108,10 @@ export function setup() {
     const updateSlots = [];
     for (let i = 0; i < UPDATE_SLOT_POOL_SIZE; i++) {
       const price = randomPrice();
-      const res = http.post(
+      const res = postWithRetry(
         `${BASE_URL}/catalog-api/products`,
         JSON.stringify({ name: `update-slot-${i}`, price }),
-        { headers, timeout: TIMEOUT }
+        headers
       );
       const id = res.json('id');
       updateSlots.push(id);
