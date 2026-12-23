@@ -9,4 +9,6 @@
   <Project Path="src/Orders.Api/Orders.Api.csproj" />
   <Project Path="tests/Orders.Api.Tests/Orders.Api.Tests.csproj" />
   <Project Path="tools/IntegrityCheck/IntegrityCheck.csproj" />
+  <Project Path="tools/MetricsCompute/MetricsCompute.csproj" />
+  <Project Path="tools/PipelineOverview/PipelineOverview.csproj" />
 </Solution>
