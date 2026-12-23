@@ -67,10 +67,36 @@ rollout_phase() {
   kubectl get rollout catalog-api -o jsonpath='{.status.phase}' 2>/dev/null || echo ""
 }
 
+# Pravidlo se uplatnuje "od okamziku, kdy nova verze zacne obsluhovat provoz" (CLAUDE.md) -
+# bez tohohle cekani by vypadek pri samotnem Recreate (stare pody uz dole, nove jeste
+# nahoru) mohl zpusobit, ze Orders selze na volani do katalogu a skript by to vyhodnotil
+# jako chybu nove verze jeste pred tim, nez vubec zacala neco obsluhovat.
+wait_for_new_version_traffic() {
+  local epsilon="0.05"
+  echo "$(date -u +%FT%TZ) cekam, az verze $NEW_VERSION zacne obsluhovat provoz"
+  while true; do
+    local query="sum(rate(http_requests_total{app=\"catalog-api\", version=\"$NEW_VERSION\"}[20s])) > $epsilon"
+    if query_has_result "$query"; then
+      echo "$(date -u +%FT%TZ) verze $NEW_VERSION zacala obsluhovat provoz, spoustim vyhodnocovani"
+      return
+    fi
+    sleep "$INTERVAL"
+  done
+}
+
 rollback() {
   echo "$(date -u +%FT%TZ) prekrocen prah ve dvou po sobe jdoucich vyhodnocenich, spoustim navrat (strategie: $STRATEGY)"
   case "$STRATEGY" in
-    recreate|rolling) kubectl rollout undo deployment/catalog-api ;;
+    recreate)
+      # deploy-version.sh u Recreate maze cely Deployment a zaklada novy (viz tam),
+      # takze "kubectl rollout undo" nema historii, kam se vratit - navrat je proto
+      # stejny manevr znovu, s vychozim obsahem manifestu (= v1).
+      kubectl delete deployment catalog-api --ignore-not-found
+      kubectl wait --for=delete pod -l app=catalog-api --timeout=60s 2>/dev/null || true
+      kubectl apply -f k8s/catalog-api-recreate.yaml
+      kubectl rollout status deployment/catalog-api --timeout=120s
+      ;;
+    rolling) kubectl rollout undo deployment/catalog-api ;;
     bluegreen|canary) kubectl argo rollouts undo catalog-api ;;
   esac
 }
@@ -78,6 +104,8 @@ rollback() {
 catalog_label_filter=", version=\"$NEW_VERSION\""
 
 echo "$(date -u +%FT%TZ) start sledovani (strategie: $STRATEGY, nova verze: $NEW_VERSION, interval ${INTERVAL}s, prah $THRESHOLD)"
+
+wait_for_new_version_traffic
 
 while true; do
   if [[ "$STRATEGY" == "canary" && "$(rollout_phase)" != "Healthy" ]]; then
