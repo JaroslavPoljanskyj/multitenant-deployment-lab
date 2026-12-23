@@ -486,3 +486,6 @@ CLAUDE.md
 
 # Lokalni .http testovaci soubory (obsahuji natvrdo vepsane JWT tokeny)
 *.http
+
+# Snimky stavu pro tools/PipelineOverview (scripts/snapshot-state.sh), docasna data
+snapshot*.json
