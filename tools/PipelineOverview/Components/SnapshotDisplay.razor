@@ -1,0 +1,62 @@
+@using PipelineOverview.Models
+
+<p class="card-label">Snímek pořízen</p>
+<p>@Snapshot.CapturedAtUtc</p>
+
+<div class="snapshot-grid">
+    <div>
+        <p class="card-label">Rollout catalog-api</p>
+        @if (Snapshot.CatalogRollout is { } rollout)
+        {
+            <p>
+                fáze: @(rollout.Phase ?? "?"),
+                repliky: @(rollout.ReadyReplicas?.ToString() ?? "?")/@(rollout.Replicas?.ToString() ?? "?"),
+                krok: @(rollout.CurrentStepIndex?.ToString() ?? "?")/@(rollout.TotalSteps?.ToString() ?? "?")
+            </p>
+        }
+        else
+        {
+            <p>žádný aktivní Rollout</p>
+        }
+    </div>
+
+    <div>
+        <p class="card-label">orders-api / postgres</p>
+        <p>
+            orders-api: @(Snapshot.OrdersDeployment?.ReadyReplicas?.ToString() ?? "?")/@(Snapshot.OrdersDeployment?.Replicas?.ToString() ?? "?"),
+            postgres: @(Snapshot.PostgresStatefulSet?.ReadyReplicas?.ToString() ?? "?")/@(Snapshot.PostgresStatefulSet?.Replicas?.ToString() ?? "?")
+        </p>
+    </div>
+
+    <div>
+        <p class="card-label">Traefik váhy (catalog-api-weighted)</p>
+        @foreach (var w in Snapshot.TraefikWeights ?? [])
+        {
+            <p>@w.Service: @w.WeightPercent %</p>
+        }
+    </div>
+
+    <div>
+        <p class="card-label">Chybovost (poslední 1 min)</p>
+        @foreach (var e in Snapshot.ErrorRates ?? [])
+        {
+            <p>@e.Target: @FormatRate(e.Value)</p>
+        }
+    </div>
+
+    <div>
+        <p class="card-label">Provoz catalog-api podle verze</p>
+        @foreach (var v in Snapshot.CatalogRequestRateByVersion ?? [])
+        {
+            <p>@v.Label: @(v.Value?.ToString("F2") ?? "?") req/s</p>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public StateSnapshot Snapshot { get; set; } = null!;
+
+    private static string FormatRate(double? value) =>
+        value is null ? "žádná data (prázdný vektor)" : $"{value.Value:P1}";
+}

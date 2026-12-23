@@ -1,0 +1,15 @@
+<div class="log-panel">
+    @if (IsRunning)
+    {
+        <p class="log-status log-status--running">běží…</p>
+    }
+    <pre class="log-lines">@string.Join("\n", Lines)</pre>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<string> Lines { get; set; } = [];
+
+    [Parameter]
+    public bool IsRunning { get; set; }
+}

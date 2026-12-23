@@ -1,0 +1,16 @@
+@using PipelineOverview.Models
+
+<article class="card">
+    <h3>@Scenario.Code – @Scenario.Name</h3>
+    <p class="card-label">Změna v nové verzi katalogu</p>
+    <p>@Scenario.Change</p>
+    <p class="card-label">Projev</p>
+    <p>@Scenario.Effect</p>
+    <p class="card-label">Pravidlo detekce</p>
+    <p>@Scenario.DetectionNote</p>
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public ScenarioInfo Scenario { get; set; } = null!;
+}

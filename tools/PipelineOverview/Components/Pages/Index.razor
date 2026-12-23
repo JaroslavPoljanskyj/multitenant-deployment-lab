@@ -1,0 +1,389 @@
+﻿@page "/"
+@implements IDisposable
+@using System.Text.Json
+@using PipelineOverview.Components
+@using PipelineOverview.Models
+@using PipelineOverview.Services
+
+<PageTitle>Multitenant Deployment Lab – přehled pipeline</PageTitle>
+
+<header class="page-header">
+    <h1>Multitenant Deployment Lab</h1>
+    <p>
+        Boční přehledová stránka k demonstrátoru pro bakalářskou práci
+        „Porovnání různých strategií nasazení pro snížení výpadků v cloudovém
+        multitenantním distribuovaném prostředí“. Shrnuje architekturu, 4 nasazovací
+        strategie, 4 scénáře a skripty použité v pipeline. Není součástí práce samotné.
+    </p>
+</header>
+
+<section>
+    <h2>Architektura</h2>
+    <div class="architecture-diagram">
+        <svg viewBox="0 0 780 240" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Architektura: k6 volá Orders a Catalog, Orders volá Catalog přes Traefik, obě služby mají vlastní databázi v jedné instanci PostgreSQL">
+            <defs>
+                <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                    <path d="M0,0 L8,3 L0,6 Z" fill="var(--accent)" />
+                </marker>
+            </defs>
+
+            <rect x="20" y="20" width="120" height="50" rx="8" class="diagram-box" />
+            <text x="80" y="50" text-anchor="middle" class="diagram-text">k6 (zátěž)</text>
+
+            <rect x="330" y="20" width="140" height="50" rx="8" class="diagram-box" />
+            <text x="400" y="50" text-anchor="middle" class="diagram-text">Traefik</text>
+
+            <rect x="160" y="120" width="150" height="50" rx="8" class="diagram-box diagram-box--service" />
+            <text x="235" y="150" text-anchor="middle" class="diagram-text">Orders API</text>
+
+            <rect x="470" y="120" width="150" height="50" rx="8" class="diagram-box diagram-box--service" />
+            <text x="545" y="150" text-anchor="middle" class="diagram-text">Catalog API</text>
+
+            <rect x="250" y="205" width="300" height="28" rx="6" class="diagram-box diagram-box--db" />
+            <text x="400" y="223" text-anchor="middle" class="diagram-text diagram-text--small">PostgreSQL (1 instance, CatalogDb + OrdersDb)</text>
+
+            <line x1="140" y1="45" x2="325" y2="45" class="diagram-line" marker-end="url(#arrow)" />
+            <line x1="365" y1="70" x2="270" y2="115" class="diagram-line" marker-end="url(#arrow)" />
+            <line x1="435" y1="70" x2="515" y2="115" class="diagram-line" marker-end="url(#arrow)" />
+            <line x1="310" y1="145" x2="465" y2="145" class="diagram-line diagram-line--internal" marker-end="url(#arrow)" />
+            <text x="390" y="138" text-anchor="middle" class="diagram-text diagram-text--small">přes Traefik</text>
+            <line x1="235" y1="170" x2="310" y2="202" class="diagram-line" marker-end="url(#arrow)" />
+            <line x1="545" y1="170" x2="470" y2="202" class="diagram-line" marker-end="url(#arrow)" />
+        </svg>
+        <p class="diagram-caption">
+            Orders volá Catalog jen přes stejné směrování jako provoz zvenku (Traefik),
+            ne přímo přes Kubernetes Service – jinak by obcházel rozdělení provozu u
+            Canary. Každá služba má vlastní databázi a roli, izolace tenantů v obou přes
+            PostgreSQL Row-Level Security.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2>Nasazovací strategie</h2>
+    <div class="card-grid">
+        @foreach (var strategy in Strategies)
+        {
+            <StrategyCard Strategy="strategy" />
+        }
+    </div>
+</section>
+
+<section>
+    <h2>Scénáře</h2>
+    <div class="card-grid">
+        @foreach (var scenario in Scenarios)
+        {
+            <ScenarioCard Scenario="scenario" />
+        }
+    </div>
+    <p>
+        Nasazuje se vždy nová verze Catalog API, Orders zůstávají na původní verzi.
+        Každý scénář se měří pro všechny 4 strategie.
+    </p>
+</section>
+
+<section>
+    <h2>Skripty</h2>
+    <table class="scripts-table">
+        <thead>
+            <tr>
+                <th>Skript</th>
+                <th>K čemu slouží</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>scripts/deploy-version.sh</code></td>
+                <td>Nasadí zvolenou verzi Catalog API (image + <code>APP_VERSION</code>) danou strategií.</td>
+            </tr>
+            <tr>
+                <td><code>scripts/reset-environment.sh</code></td>
+                <td>Vrátí prostředí do výchozího stavu před dalším měřeným během (čistá verze v1, výchozí schéma DB).</td>
+            </tr>
+            <tr>
+                <td><code>scripts/detection-rule.sh</code></td>
+                <td>Externí pravidlo detekce a návratu pro Recreate, Rolling a Blue/Green (a pro Canary po dokončení přechodu).</td>
+            </tr>
+            <tr>
+                <td><code>scripts/apply-secrets.sh</code></td>
+                <td>Vytvoří/aktualizuje Kubernetes Secrets z <code>k8s/.env</code> (hesla, JWT klíč).</td>
+            </tr>
+            <tr>
+                <td><code>scripts/snapshot-state.sh</code></td>
+                <td>Jednorázový snímek aktuálního stavu clusteru a Promethea do JSON – pro tuto stránku.</td>
+            </tr>
+            <tr>
+                <td><code>tools/IntegrityCheck</code></td>
+                <td>Po běhu porovná potvrzené zápisy ze zátěže se stavem v DB a spočítá porušení integrity.</td>
+            </tr>
+        </tbody>
+    </table>
+</section>
+
+<section>
+    <h2>Ovládání</h2>
+    <p>
+        Tlačítka spouští skripty přímo na stroji, kde tahle stránka běží (přes
+        <code>bash</code>), a výstup se zobrazuje živě místo v konzoli. Jsou to reálné
+        příkazy proti tvému clusteru – <code>reset-environment.sh</code> maže data,
+        proto má potvrzovací krok navíc. Prometheus (<code>kubectl port-forward
+        svc/prometheus 9090:9090</code>) nebo Argo Rollouts dashboard
+        (<code>kubectl argo rollouts dashboard</code>) si nech otevřené v jiné kartě
+        vedle – tahle stránka je nenahrazuje, jen vedle nich ukazuje, co se právě děje.
+    </p>
+    <div class="console-grid">
+        <div class="card">
+            <h3>scripts/snapshot-state.sh</h3>
+            <p>Jednorázový snímek stavu clusteru a Promethea, bez parametrů.</p>
+            <div class="console-form">
+                <button class="action-button" disabled="@_snapshotRunner.IsRunning" @onclick="RunSnapshotAsync">Spustit snapshot</button>
+            </div>
+            <LogPanel Lines="_snapshotLog" IsRunning="_snapshotRunner.IsRunning" />
+            @if (_snapshotResult is not null)
+            {
+                <SnapshotDisplay Snapshot="_snapshotResult" />
+            }
+        </div>
+
+        <div class="card">
+            <h3>scripts/deploy-version.sh</h3>
+            <p>Nasadí zvolenou verzi Catalog API danou strategií.</p>
+            <div class="console-form">
+                <select @bind="_deployStrategy">
+                    <option value="recreate">recreate</option>
+                    <option value="rolling">rolling</option>
+                    <option value="bluegreen">bluegreen</option>
+                    <option value="canary">canary</option>
+                </select>
+                <input @bind="_deployImage" placeholder="image, např. catalog-api:s1" />
+                <input @bind="_deployAppVersion" placeholder="APP_VERSION, např. v2-s1" />
+            </div>
+            <div class="console-form">
+                <button class="action-button" disabled="@_deployRunner.IsRunning" @onclick="RunDeployAsync">Nasadit</button>
+            </div>
+            <LogPanel Lines="_deployLog" IsRunning="_deployRunner.IsRunning" />
+        </div>
+
+        <div class="card">
+            <h3>scripts/reset-environment.sh</h3>
+            <p>Smaže data a vrátí prostředí do výchozího stavu – destruktivní.</p>
+            <div class="console-form">
+                <select @bind="_resetStrategy">
+                    <option value="recreate">recreate</option>
+                    <option value="rolling">rolling</option>
+                    <option value="bluegreen">bluegreen</option>
+                    <option value="canary">canary</option>
+                </select>
+            </div>
+            @if (_resetConfirming)
+            {
+                <p class="console-warning">Opravdu smazat veškerá data a resetovat prostředí?</p>
+                <div class="console-form">
+                    <button class="action-button action-button--danger" @onclick="ConfirmResetAsync">Ano, smazat a resetovat</button>
+                    <button class="action-button action-button--secondary" @onclick="CancelReset">Zrušit</button>
+                </div>
+            }
+            else
+            {
+                <div class="console-form">
+                    <button class="action-button" disabled="@_resetRunner.IsRunning" @onclick="RequestReset">Resetovat prostředí</button>
+                </div>
+            }
+            <LogPanel Lines="_resetLog" IsRunning="_resetRunner.IsRunning" />
+        </div>
+
+        <div class="card">
+            <h3>scripts/detection-rule.sh</h3>
+            <p>Sleduje chybovost a při překročení prahu provede návrat; běží, dokud nenastane nebo dokud ho nezastavíš.</p>
+            <div class="console-form">
+                <select @bind="_detectionStrategy">
+                    <option value="recreate">recreate</option>
+                    <option value="rolling">rolling</option>
+                    <option value="bluegreen">bluegreen</option>
+                    <option value="canary">canary</option>
+                </select>
+                <input @bind="_detectionNewVersion" placeholder="nová verze (APP_VERSION)" />
+            </div>
+            <div class="console-form">
+                <button class="action-button" disabled="@_detectionRunner.IsRunning" @onclick="StartDetectionAsync">Spustit sledování</button>
+                <button class="action-button action-button--secondary" disabled="@(!_detectionRunner.IsRunning)" @onclick="StopDetection">Zastavit</button>
+            </div>
+            <LogPanel Lines="_detectionLog" IsRunning="_detectionRunner.IsRunning" />
+        </div>
+
+        <div class="card">
+            <h3>scripts/apply-secrets.sh</h3>
+            <p>Vytvoří/aktualizuje Kubernetes Secrets z <code>k8s/.env</code>.</p>
+            <div class="console-form">
+                <button class="action-button" disabled="@_secretsRunner.IsRunning" @onclick="RunApplySecretsAsync">Spustit</button>
+            </div>
+            <LogPanel Lines="_secretsLog" IsRunning="_secretsRunner.IsRunning" />
+        </div>
+    </div>
+</section>
+
+<section>
+    <h2>Snímek aktuálního stavu</h2>
+    <p>
+        Nahraj JSON vytvořený skriptem <code>scripts/snapshot-state.sh</code>. Soubor se
+        čte jen lokálně v prohlížeči, nikam se neposílá.
+    </p>
+    <SnapshotUploader />
+</section>
+
+@code {
+    private static readonly List<StrategyInfo> Strategies =
+    [
+        new("Recreate",
+            "Obyčejný Kubernetes Deployment, strategy: Recreate.",
+            "3 repliky katalogu; všechny repliky původní verze se ukončí před spuštěním nové.",
+            "Znovu Recreate na původní verzi."),
+        new("Rolling / Ramped",
+            "Obyčejný Kubernetes Deployment, strategy: RollingUpdate.",
+            "3 repliky; maxSurge: 1, maxUnavailable: 0.",
+            "kubectl rollout undo."),
+        new("Blue/Green",
+            "Argo Rollouts, dvě kompletní prostředí.",
+            "3 repliky v každém prostředí; před přepnutím test výpisu a detailu produktu nad pevným vzorkem 3 produktů (prePromotionAnalysis).",
+            "Přepnutí zpět na původní prostředí (ponecháno do konce měřicího okna)."),
+        new("Canary Releasing",
+            "Argo Rollouts, váhy mění TraefikService.",
+            "3 repliky; podíl provozu 5 % → 25 % → 50 % → 100 %; před každým zvýšením pauza se 2 vyhodnoceními.",
+            "Abort – veškerý provoz zpět na stabilní verzi."),
+    ];
+
+    private static readonly List<ScenarioInfo> Scenarios =
+    [
+        new("S1", "Úspěšné nasazení (referenční)",
+            "Zpětně kompatibilní změna API – nový volitelný údaj v odpovědi katalogu.",
+            "Orders V1 funguje beze změny.",
+            "Běžné vyhodnocení, bez očekávaného návratu."),
+        new("S2", "Chybné nasazení (H1)",
+            "Chyba v detailu produktu (GET) u části produktů (poslední byte GUID produktu dělitelný 5).",
+            "Katalog vrací 5xx u cca 20 % objednávek; /health zůstává zdravý.",
+            "Chybovost nové verze katalogu překročí práh → návrat."),
+        new("S3", "Nekompatibilní změna schématu (H2)",
+            "Přejmenování sloupce price → unit_price (migrace).",
+            "Původní verze nad novým schématem selhává, bez návratu k ní.",
+            "Pravidlo detekce se nepoužívá."),
+        new("S4", "Nekompatibilní změna API",
+            "Přejmenování údaje o ceně v odpovědi katalogu (price → unitPrice).",
+            "Katalog sám funguje správně; chyby vznikají v Orders při validaci ceny.",
+            "Chybovost Orders překročí práh → návrat."),
+    ];
+
+    private static readonly JsonSerializerOptions SnapshotJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+
+    private Action<string> AppendLine(List<string> log) => line =>
+    {
+        InvokeAsync(() =>
+        {
+            log.Add(line);
+            StateHasChanged();
+        });
+    };
+
+    private readonly List<string> _snapshotLog = [];
+    private readonly ScriptRunner _snapshotRunner = new();
+    private StateSnapshot? _snapshotResult;
+
+    private async Task RunSnapshotAsync()
+    {
+        _snapshotLog.Clear();
+        _snapshotResult = null;
+        StateHasChanged();
+
+        await _snapshotRunner.RunAsync("scripts/snapshot-state.sh", ["--out", "snapshot.json"], AppendLine(_snapshotLog));
+
+        var path = Path.Combine(RepoPaths.Root, "snapshot.json");
+        if (File.Exists(path))
+        {
+            try
+            {
+                _snapshotResult = JsonSerializer.Deserialize<StateSnapshot>(await File.ReadAllTextAsync(path), SnapshotJsonOptions);
+            }
+            catch (Exception ex)
+            {
+                _snapshotLog.Add($"Nepodařilo se načíst výsledek: {ex.Message}");
+            }
+        }
+
+        StateHasChanged();
+    }
+
+    private readonly List<string> _deployLog = [];
+    private readonly ScriptRunner _deployRunner = new();
+    private string _deployStrategy = "recreate";
+    private string _deployImage = "catalog-api:s1";
+    private string _deployAppVersion = "v2-s1";
+
+    private async Task RunDeployAsync()
+    {
+        _deployLog.Clear();
+        StateHasChanged();
+        await _deployRunner.RunAsync(
+            "scripts/deploy-version.sh",
+            ["--strategy", _deployStrategy, "--image", _deployImage, "--app-version", _deployAppVersion],
+            AppendLine(_deployLog));
+        StateHasChanged();
+    }
+
+    private readonly List<string> _resetLog = [];
+    private readonly ScriptRunner _resetRunner = new();
+    private string _resetStrategy = "recreate";
+    private bool _resetConfirming;
+
+    private void RequestReset() => _resetConfirming = true;
+    private void CancelReset() => _resetConfirming = false;
+
+    private async Task ConfirmResetAsync()
+    {
+        _resetConfirming = false;
+        _resetLog.Clear();
+        StateHasChanged();
+        await _resetRunner.RunAsync("scripts/reset-environment.sh", ["--strategy", _resetStrategy], AppendLine(_resetLog));
+        StateHasChanged();
+    }
+
+    private readonly List<string> _detectionLog = [];
+    private readonly ScriptRunner _detectionRunner = new();
+    private string _detectionStrategy = "recreate";
+    private string _detectionNewVersion = "v2-s1";
+
+    private async Task StartDetectionAsync()
+    {
+        _detectionLog.Clear();
+        StateHasChanged();
+        await _detectionRunner.RunAsync(
+            "scripts/detection-rule.sh",
+            ["--strategy", _detectionStrategy, "--new-version", _detectionNewVersion],
+            AppendLine(_detectionLog));
+        StateHasChanged();
+    }
+
+    private void StopDetection() => _detectionRunner.Stop();
+
+    private readonly List<string> _secretsLog = [];
+    private readonly ScriptRunner _secretsRunner = new();
+
+    private async Task RunApplySecretsAsync()
+    {
+        _secretsLog.Clear();
+        StateHasChanged();
+        await _secretsRunner.RunAsync("scripts/apply-secrets.sh", [], AppendLine(_secretsLog));
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        _snapshotRunner.Dispose();
+        _deployRunner.Dispose();
+        _resetRunner.Dispose();
+        _detectionRunner.Dispose();
+        _secretsRunner.Dispose();
+    }
+}

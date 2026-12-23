@@ -1,0 +1,296 @@
+:root {
+    --bg: #0f1420;
+    --surface: #171d2b;
+    --surface-alt: #1e2636;
+    --border: #2a3348;
+    --text: #e4e9f2;
+    --text-muted: #9aa5b8;
+    --accent: #5ec2a8;
+    --accent-strong: #7fd9c2;
+    --danger: #e2766c;
+    font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+}
+
+html, body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+}
+
+#app {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 2rem 1.25rem 4rem;
+}
+
+h1, h2, h3 {
+    color: var(--accent-strong);
+    font-weight: 600;
+}
+
+h1 {
+    font-size: 1.9rem;
+    margin-bottom: 0.4rem;
+}
+
+h2 {
+    font-size: 1.3rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.4rem;
+    margin-top: 2.5rem;
+}
+
+h3 {
+    font-size: 1.05rem;
+    margin: 0 0 0.6rem;
+}
+
+p {
+    line-height: 1.5;
+    color: var(--text);
+}
+
+code {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0.1rem 0.35rem;
+    font-size: 0.9em;
+}
+
+.page-header p {
+    color: var(--text-muted);
+    max-width: 760px;
+}
+
+.card-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+@media (max-width: 640px) {
+    .card-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1rem 1.2rem;
+}
+
+.card-label {
+    text-transform: uppercase;
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    margin: 0.7rem 0 0.15rem;
+}
+
+.card-label:first-of-type {
+    margin-top: 0.2rem;
+}
+
+.card p:not(.card-label) {
+    margin: 0;
+}
+
+.architecture-diagram {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1rem;
+    margin-top: 1rem;
+}
+
+.architecture-diagram svg {
+    width: 100%;
+    height: auto;
+}
+
+.diagram-box {
+    fill: var(--surface-alt);
+    stroke: var(--border);
+    stroke-width: 1.5;
+}
+
+.diagram-box--service {
+    stroke: var(--accent);
+}
+
+.diagram-box--db {
+    fill: var(--surface);
+    stroke: var(--text-muted);
+}
+
+.diagram-text {
+    fill: var(--text);
+    font-size: 14px;
+}
+
+.diagram-text--small {
+    font-size: 11px;
+    fill: var(--text-muted);
+}
+
+.diagram-line {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+}
+
+.diagram-line--internal {
+    stroke: var(--text-muted);
+    stroke-dasharray: 4 3;
+}
+
+.diagram-caption {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    margin-top: 0.75rem;
+}
+
+.scripts-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 1rem;
+}
+
+.scripts-table th, .scripts-table td {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+}
+
+.scripts-table th {
+    color: var(--text-muted);
+    font-weight: 500;
+    font-size: 0.85rem;
+}
+
+.snapshot-viewer {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1rem 1.2rem;
+    margin-top: 1rem;
+}
+
+.snapshot-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 1rem;
+    margin-top: 0.5rem;
+}
+
+.snapshot-error {
+    color: var(--danger);
+}
+
+.console-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+@media (max-width: 640px) {
+    .console-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.console-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0.6rem 0;
+}
+
+.console-form input, .console-form select {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 0.35rem 0.5rem;
+    font-size: 0.9rem;
+}
+
+.console-warning {
+    color: var(--danger);
+    font-size: 0.85rem;
+    margin: 0.4rem 0;
+}
+
+button.action-button {
+    background: var(--accent);
+    color: #0b1510;
+    border: none;
+    border-radius: 6px;
+    padding: 0.45rem 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+button.action-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+button.action-button--danger {
+    background: var(--danger);
+}
+
+button.action-button--secondary {
+    background: var(--surface-alt);
+    color: var(--text);
+    border: 1px solid var(--border);
+}
+
+.log-panel {
+    margin-top: 0.6rem;
+}
+
+.log-status--running {
+    color: var(--accent-strong);
+    font-size: 0.85rem;
+    margin: 0 0 0.3rem;
+}
+
+.log-lines {
+    background: #0a0e17;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.6rem 0.75rem;
+    max-height: 220px;
+    overflow-y: auto;
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 0.8rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+    color: var(--text-muted);
+}
+
+#blazor-error-ui {
+    background: var(--danger);
+    color: #1a0f0d;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.6rem 1rem;
+    position: fixed;
+    width: 100%;
+    bottom: 0;
+}
+
+#blazor-error-ui .dismiss {
+    cursor: pointer;
+    position: absolute;
+    right: 0.75rem;
+    top: 0.5rem;
+}

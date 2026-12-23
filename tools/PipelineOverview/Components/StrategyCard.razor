@@ -1,0 +1,16 @@
+@using PipelineOverview.Models
+
+<article class="card">
+    <h3>@Strategy.Name</h3>
+    <p class="card-label">Mechanismus</p>
+    <p>@Strategy.Mechanism</p>
+    <p class="card-label">Parametry</p>
+    <p>@Strategy.Parameters</p>
+    <p class="card-label">Návrat při překročení prahu</p>
+    <p>@Strategy.RollbackMechanism</p>
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public StrategyInfo Strategy { get; set; } = null!;
+}

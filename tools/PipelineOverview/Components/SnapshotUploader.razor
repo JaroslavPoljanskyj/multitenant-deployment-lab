@@ -1,0 +1,42 @@
+@using System.Text.Json
+@using PipelineOverview.Models
+
+<div class="snapshot-viewer">
+    <InputFile OnChange="OnFileSelected" accept=".json" />
+
+    @if (_errorMessage is not null)
+    {
+        <p class="snapshot-error">@_errorMessage</p>
+    }
+
+    @if (_snapshot is not null)
+    {
+        <SnapshotDisplay Snapshot="_snapshot" />
+    }
+</div>
+
+@code {
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+
+    private StateSnapshot? _snapshot;
+    private string? _errorMessage;
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        _errorMessage = null;
+        _snapshot = null;
+
+        try
+        {
+            using var stream = e.File.OpenReadStream(maxAllowedSize: 1024 * 1024);
+            _snapshot = await JsonSerializer.DeserializeAsync<StateSnapshot>(stream, JsonOptions);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Soubor se nepodařilo načíst jako snímek stavu: {ex.Message}";
+        }
+    }
+}
