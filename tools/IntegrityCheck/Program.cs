@@ -37,7 +37,11 @@ var orderWrites = new List<OrderWrite>();
 
 foreach (var line in File.ReadLines(writesPath))
 {
-    if (string.IsNullOrWhiteSpace(line))
+    // k6 píše na stejný stderr proud i svoje vlastní chybové hlášky (např. "Request Failed"
+    // + stack trace při selhání check()) vedle řádků, které si tiskne sám skript - a těch
+    // bude v bězích se selháními (S2-S4) vždy dost. Potvrzený zápis je vždy jeden řádek
+    // začínající "{", takže cokoli jiného přeskočíme místo pádu na neplatném JSONu.
+    if (string.IsNullOrWhiteSpace(line) || line[0] != '{')
     {
         continue;
     }
