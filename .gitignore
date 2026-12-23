@@ -489,3 +489,10 @@ CLAUDE.md
 
 # Snimky stavu pro tools/PipelineOverview (scripts/snapshot-state.sh), docasna data
 snapshot*.json
+
+# Vystupy z pilotnich/merenych behu k6 - generuji se znovu pri kazdem behu
+k6/confirmed-writes.ndjson
+k6/raw-metrics.json
+k6/run-metadata.json
+k6/summary.txt
+k6/pilot-runs/
