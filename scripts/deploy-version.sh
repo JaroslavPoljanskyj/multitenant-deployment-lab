@@ -7,9 +7,14 @@ set -euo pipefail
 STRATEGY=""
 IMAGE=""
 APP_VERSION=""
+MIGRATE_CMD=""
+MANIFEST_OVERRIDE=""
 
 usage() {
-  echo "Použití: $0 --strategy recreate|rolling|bluegreen|canary --image <image:tag> --app-version <hodnota>" >&2
+  echo "Použití: $0 --strategy recreate|rolling|bluegreen|canary --image <image:tag> --app-version <hodnota> [--migrate-cmd \"<prikaz>\"] [--manifest-override <cesta>]" >&2
+  echo "  --migrate-cmd: jen pro S3 - prikaz pro schema migraci, spusti se presne v okamziku, ktery scenar vyzaduje" >&2
+  echo "  (Recreate: mezi zastavenim stare verze a spustenim nove; ostatni: hned po zahajeni nasazeni)." >&2
+  echo "  --manifest-override: pouzit jiny manifest nez vychozi pro danou strategii (napr. S3 Canary bez analyzy)." >&2
   exit 1
 }
 
@@ -18,6 +23,8 @@ while [[ $# -gt 0 ]]; do
     --strategy) STRATEGY="$2"; shift 2 ;;
     --image) IMAGE="$2"; shift 2 ;;
     --app-version) APP_VERSION="$2"; shift 2 ;;
+    --migrate-cmd) MIGRATE_CMD="$2"; shift 2 ;;
+    --manifest-override) MANIFEST_OVERRIDE="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -31,11 +38,17 @@ case "$STRATEGY" in
   canary)    MANIFEST=k8s/catalog-api-canary.yaml ;;
   *) usage ;;
 esac
+[[ -n "$MANIFEST_OVERRIDE" ]] && MANIFEST="$MANIFEST_OVERRIDE"
 
 if [[ "$STRATEGY" == "recreate" ]]; then
   echo "== Recreate: ukončuji všechny repliky původní verze před spuštěním nové =="
   kubectl delete deployment catalog-api --ignore-not-found
   kubectl wait --for=delete pod -l app=catalog-api --timeout=60s 2>/dev/null || true
+
+  if [[ -n "$MIGRATE_CMD" ]]; then
+    echo "== Recreate (S3): migrace schematu mezi zastavenim stare verze a spustenim nove =="
+    eval "$MIGRATE_CMD"
+  fi
 fi
 
 echo "== Nasazuji image=$IMAGE, APP_VERSION=$APP_VERSION (strategie: $STRATEGY) =="
@@ -54,6 +67,11 @@ if [[ "$STRATEGY" == "bluegreen" ]]; then
   sed "$IMAGE_SED; $VERSION_SED; s|__TENANT1_SMOKE_TEST_TOKEN__|$TENANT1_SMOKE_TEST_TOKEN|g" "$MANIFEST" | kubectl apply -f -
 else
   sed "$IMAGE_SED; $VERSION_SED" "$MANIFEST" | kubectl apply -f -
+fi
+
+if [[ "$STRATEGY" != "recreate" && -n "$MIGRATE_CMD" ]]; then
+  echo "== ${STRATEGY} (S3): migrace schematu hned po zahajeni nasazeni =="
+  eval "$MIGRATE_CMD"
 fi
 
 if [[ "$STRATEGY" == "canary" ]]; then

@@ -67,16 +67,27 @@ var trafficByVersion = await QueryRangeAsync(http,
     "sum(rate(http_requests_total{app=\"catalog-api\"}[10s])) by (version)",
     trafficQueryStart, loadEnd, "5s");
 
-var deployEnd = FindFullTakeoverTime(trafficByVersion, metadata.AppVersion, afterOrAt: deployStart,
+// U Canary muze stara verze vypadnout ze zdravi (NotReady) drive, nez rollout doopravdy
+// doběhne na 100 % - provoz na ni v Prometheu pak klesne na 0 driv, nez je nasazeni skutecne
+// hotove, a odhad z provozu by hlasil falesne kratkou dobu nasazeni. --deployment-complete-at
+// (čas zjisteny primo z Arga, ne odvozeny z provozu) ma vzdy prednost, kdyz je zadany.
+DateTimeOffset? deployEnd = options.DeploymentCompleteAt
+    ?? (string.IsNullOrEmpty(metadata.DeploymentCompleteAt) ? null : DateTimeOffset.Parse(metadata.DeploymentCompleteAt, CultureInfo.InvariantCulture));
+var deployEndFromTraffic = FindFullTakeoverTime(trafficByVersion, metadata.AppVersion, afterOrAt: deployStart,
     gridStart: trafficQueryStart, gridEnd: loadEnd, gridStep: trafficStep);
+deployEnd ??= deployEndFromTraffic;
+
 Console.WriteLine("== Doba nasazeni ==");
 if (deployEnd is null)
 {
-    Console.WriteLine("Nepodarilo se z Promethea urcit okamzik, kdy cely provoz prevzala nova verze (zkontroluj rozsah okna / nazvy verzi).");
+    Console.WriteLine("Nepodarilo se urcit okamzik, kdy cely provoz prevzala nova verze (zkontroluj rozsah okna / nazvy verzi, pripadne pouzij --deployment-complete-at).");
 }
 else
 {
-    Console.WriteLine($"Vsechen provoz na nove verzi od: {deployEnd:O}");
+    var zdroj = options.DeploymentCompleteAt is not null ? "zadano --deployment-complete-at"
+        : !string.IsNullOrEmpty(metadata.DeploymentCompleteAt) ? "z run-metadata.json (kubectl argo rollouts status)"
+        : "odhad z provozu v Prometheu";
+    Console.WriteLine($"Vsechen provoz na nove verzi od: {deployEnd:O} ({zdroj})");
     Console.WriteLine($"Doba nasazeni: {(deployEnd.Value - deployStart).TotalSeconds:F1} s");
 }
 Console.WriteLine();
@@ -89,9 +100,9 @@ var ramSeries = await QueryRangeAsync(http,
     "sum(system_runtime_dotnet_process_memory_working_set{app=~\"catalog-api|orders-api\"})",
     referenceStart, loadEnd, "5s");
 
-ReportResourceMetric(cpuSeries, referenceStart, deployStart, loadEnd, "CPU", "jader",
+var cpuMetric = ReportResourceMetric(cpuSeries, referenceStart, deployStart, loadEnd, "CPU", "jader",
     v => options.NodeCpuCores is null ? $"{v:F3}" : $"{v:F3} ({v / options.NodeCpuCores.Value:P1} kapacity uzlu)");
-ReportResourceMetric(ramSeries, referenceStart, deployStart, loadEnd, "RAM", "MB",
+var ramMetric = ReportResourceMetric(ramSeries, referenceStart, deployStart, loadEnd, "RAM", "MB",
     v => $"{v / 1024 / 1024:F1}");
 Console.WriteLine();
 
@@ -147,6 +158,13 @@ if (options.ExportDir is not null)
     Console.WriteLine($"Casova rada a shrnuti pro graf zapsany do: {options.ExportDir}");
 }
 
+if (options.SummaryCsv is not null)
+{
+    var deploymentDurationSeconds = deployEnd is null ? (double?)null : (deployEnd.Value - deployStart).TotalSeconds;
+    AppendRunSummary(options.SummaryCsv, metadata, deployStart, downtimeSeconds, totalRequests, failedRequests, failureRatio,
+        deploymentDurationSeconds, cpuMetric, ramMetric);
+}
+
 return 0;
 
 static Options? ParseArgs(string[] args)
@@ -157,6 +175,8 @@ static Options? ParseArgs(string[] args)
     double threshold = 0.01;
     double? nodeCpuCores = null;
     string? exportDir = null;
+    string? summaryCsv = null;
+    DateTimeOffset? deploymentCompleteAt = null;
 
     for (var i = 0; i < args.Length; i++)
     {
@@ -169,6 +189,8 @@ static Options? ParseArgs(string[] args)
             case "--threshold": threshold = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--node-cpu-cores": nodeCpuCores = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--export-dir": exportDir = args[++i]; break;
+            case "--summary-csv": summaryCsv = args[++i]; break;
+            case "--deployment-complete-at": deploymentCompleteAt = DateTimeOffset.Parse(args[++i], CultureInfo.InvariantCulture); break;
             default:
                 Console.Error.WriteLine($"Neznamy argument: {args[i]}");
                 return null;
@@ -177,11 +199,11 @@ static Options? ParseArgs(string[] args)
 
     if (runMetadata is null || k6Raw is null)
     {
-        Console.Error.WriteLine("Pouziti: MetricsCompute --run-metadata <cesta> --k6-raw <cesta> [--prometheus-url url] [--original-version v1] [--threshold 0.01] [--node-cpu-cores <n>] [--export-dir <slozka>]");
+        Console.Error.WriteLine("Pouziti: MetricsCompute --run-metadata <cesta> --k6-raw <cesta> [--prometheus-url url] [--original-version v1] [--threshold 0.01] [--node-cpu-cores <n>] [--export-dir <slozka>] [--summary-csv <cesta>] [--deployment-complete-at <cas>]");
         return null;
     }
 
-    return new Options(runMetadata, k6Raw, prometheusUrl, originalVersion, threshold, nodeCpuCores, exportDir);
+    return new Options(runMetadata, k6Raw, prometheusUrl, originalVersion, threshold, nodeCpuCores, exportDir, summaryCsv, deploymentCompleteAt);
 }
 
 static IEnumerable<K6RequestPoint> ReadK6RequestPoints(string path)
@@ -300,7 +322,7 @@ static bool IsFailureRateSustainedBelowThreshold(List<K6RequestPoint> points, Da
     return (double)failed / window.Count <= threshold;
 }
 
-static void ReportResourceMetric(List<PromSeries> series, DateTimeOffset referenceStart, DateTimeOffset deployStart, DateTimeOffset loadEnd,
+static (double? ReferenceAvg, double? DeploymentMax) ReportResourceMetric(List<PromSeries> series, DateTimeOffset referenceStart, DateTimeOffset deployStart, DateTimeOffset loadEnd,
     string name, string unit, Func<double, string> format)
 {
     var allPoints = series.SelectMany(s => s.Values).OrderBy(v => v.Time).ToList();
@@ -310,7 +332,7 @@ static void ReportResourceMetric(List<PromSeries> series, DateTimeOffset referen
     if (referenceValues.Count == 0 || deploymentValues.Count == 0)
     {
         Console.WriteLine($"{name}: nedostatek dat z Promethea v referencnim/nasazovacim useku.");
-        return;
+        return (null, null);
     }
 
     var referenceAvg = referenceValues.Average();
@@ -318,6 +340,8 @@ static void ReportResourceMetric(List<PromSeries> series, DateTimeOffset referen
 
     Console.WriteLine($"{name}: referencni prumer = {format(referenceAvg)} {unit}, max behem nasazeni = {format(deploymentMax)} {unit}, " +
         $"rozdil (max - referencni prumer) = {format(deploymentMax - referenceAvg)} {unit}");
+
+    return (referenceAvg, deploymentMax);
 }
 
 // Zapise podkladovou casovou radu (provoz podle verze, CPU, RAM, chybovost k6 po 10s) do CSV -
@@ -391,7 +415,61 @@ static void ExportSummary(string dir, RunMetadata metadata, Options options,
         JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true }));
 }
 
-record Options(string RunMetadataPath, string K6RawPath, string PrometheusUrl, string OriginalVersion, double Threshold, double? NodeCpuCores, string? ExportDir);
-record RunMetadata(string Strategy, string Image, string AppVersion, string ReferenceStart, string DeployStart, string LoadEnd);
+// Prida jeden radek za tenhle beh do trvaleho CSV pres vsechna opakovani (pro medias/rozsah tabulky 8) -
+// na rozdil od ExportSummary/ExportTimeline, ktere pisou soubory per-beh do --export-dir.
+// Oddelovac strednik a desetinna carka kvuli ceskemu Excelu; cisla se pocitaji s teckou (InvariantCulture)
+// a az na konci se teckа nahradi carkou, aby se nepletly desetinne a tisicove oddelovace.
+static void AppendRunSummary(string path, RunMetadata metadata, DateTimeOffset deployStart,
+    int downtimeSeconds, int totalRequests, int failedRequests, double? failureRatio, double? deploymentDurationSeconds,
+    (double? ReferenceAvg, double? DeploymentMax) cpuMetric, (double? ReferenceAvg, double? DeploymentMax) ramMetric)
+{
+    static string Num(double? v, string format) => v is null ? "" : v.Value.ToString(format, CultureInfo.InvariantCulture).Replace('.', ',');
+
+    var scenario = metadata.Image.Contains(':') ? metadata.Image.Split(':')[^1].ToUpperInvariant() : metadata.Image.ToUpperInvariant();
+    var strategy = metadata.Strategy;
+    var deployStartText = deployStart.ToString("O", CultureInfo.InvariantCulture);
+
+    const string header = "scenario;strategy;run_id;deploy_start;downtime_s;requests_total;requests_failed;failure_ratio;" +
+        "deployment_duration_s;cpu_ref_avg_cores;cpu_max_cores;cpu_diff_cores;ram_ref_avg_mb;ram_max_mb;ram_diff_mb";
+
+    var existingLines = File.Exists(path) ? File.ReadAllLines(path) : [];
+    var dataLines = existingLines.Length > 0 ? existingLines[1..] : existingLines;
+
+    foreach (var line in dataLines)
+    {
+        var cols = line.Split(';');
+        if (cols.Length > 3 && cols[0] == scenario && cols[1] == strategy && cols[3] == deployStartText)
+        {
+            Console.WriteLine($"Radek pro {scenario}/{strategy}/{deployStartText} uz v {path} existuje, preskakuji zapis (nejspis opakovane spusteni na stejny beh).");
+            return;
+        }
+    }
+
+    var runId = dataLines.Count(line => line.Split(';') is { Length: > 1 } cols && cols[0] == scenario && cols[1] == strategy) + 1;
+
+    var cpuRefAvg = cpuMetric.ReferenceAvg;
+    var cpuMax = cpuMetric.DeploymentMax;
+    var cpuDiff = cpuRefAvg is not null && cpuMax is not null ? cpuMax - cpuRefAvg : (double?)null;
+
+    var ramRefAvgMb = ramMetric.ReferenceAvg is null ? (double?)null : ramMetric.ReferenceAvg / 1024 / 1024;
+    var ramMaxMb = ramMetric.DeploymentMax is null ? (double?)null : ramMetric.DeploymentMax / 1024 / 1024;
+    var ramDiffMb = ramRefAvgMb is not null && ramMaxMb is not null ? ramMaxMb - ramRefAvgMb : (double?)null;
+
+    var row = string.Join(';',
+        scenario, strategy, runId, deployStartText,
+        downtimeSeconds, totalRequests, failedRequests, Num(failureRatio, "F4"),
+        Num(deploymentDurationSeconds, "F1"), Num(cpuRefAvg, "F3"), Num(cpuMax, "F3"), Num(cpuDiff, "F3"),
+        Num(ramRefAvgMb, "F1"), Num(ramMaxMb, "F1"), Num(ramDiffMb, "F1"));
+
+    var isNewFile = existingLines.Length == 0;
+    using var writer = new StreamWriter(path, append: true);
+    if (isNewFile) writer.WriteLine(header);
+    writer.WriteLine(row);
+
+    Console.WriteLine($"Pripsan radek do {path} (scenario={scenario}, strategy={strategy}, run_id={runId}).");
+}
+
+record Options(string RunMetadataPath, string K6RawPath, string PrometheusUrl, string OriginalVersion, double Threshold, double? NodeCpuCores, string? ExportDir, string? SummaryCsv, DateTimeOffset? DeploymentCompleteAt);
+record RunMetadata(string Strategy, string Image, string AppVersion, string ReferenceStart, string DeployStart, string LoadEnd, string? DeploymentCompleteAt = null);
 record K6RequestPoint(DateTimeOffset Time, bool Failed);
 record PromSeries(Dictionary<string, string> Labels, List<(DateTimeOffset Time, double Value)> Values);

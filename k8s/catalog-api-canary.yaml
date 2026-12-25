@@ -50,12 +50,24 @@ spec:
           envFrom:
             - secretRef:
                 name: catalog-api-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 150Mi
+            limits:
+              cpu: 1000m
+              memory: 300Mi
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           readinessProbe:
             httpGet:
               path: /health
               port: 8080
             initialDelaySeconds: 2
             periodSeconds: 5
+            timeoutSeconds: 3
   strategy:
     canary:
       canaryService: catalog-api-canary
@@ -79,9 +91,12 @@ spec:
               - name: canary-hash
                 valueFrom:
                   podTemplateHashValue: Latest
-              # TODO: placeholder - skutečnou hodnotu stanoví pilot (CLAUDE.md, tabulka 6).
+              # Stanoveno pilotem (2026-12-24): při ARRIVAL_RATE=2/tenant dostává nová
+              # verze na kroku 5 % typicky ~4,5 požadavku za 15s okno - 2 je bezpečně
+              # pod tímto průměrem (odolné vůči běžnému kolísání), ale vyřadí degenerovaný
+              # případ 0-1 náhodného požadavku.
               - name: min-requests
-                value: "1"
+                value: "2"
         - setWeight: 25
         - analysis:
             templates:
@@ -90,9 +105,8 @@ spec:
               - name: canary-hash
                 valueFrom:
                   podTemplateHashValue: Latest
-              # TODO: placeholder - skutečnou hodnotu stanoví pilot (CLAUDE.md, tabulka 6).
               - name: min-requests
-                value: "1"
+                value: "2"
         - setWeight: 50
         - analysis:
             templates:
@@ -101,7 +115,6 @@ spec:
               - name: canary-hash
                 valueFrom:
                   podTemplateHashValue: Latest
-              # TODO: placeholder - skutečnou hodnotu stanoví pilot (CLAUDE.md, tabulka 6).
               - name: min-requests
-                value: "1"
+                value: "2"
         - setWeight: 100

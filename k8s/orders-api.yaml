@@ -27,12 +27,20 @@ spec:
           envFrom:
             - secretRef:
                 name: orders-api-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 150Mi
+            limits:
+              cpu: 1000m
+              memory: 300Mi
           readinessProbe:
             httpGet:
               path: /health
               port: 8080
             initialDelaySeconds: 2
             periodSeconds: 5
+            timeoutSeconds: 3
 ---
 apiVersion: v1
 kind: Service

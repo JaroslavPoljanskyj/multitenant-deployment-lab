@@ -15,15 +15,15 @@ spec:
           address: http://prometheus.default.svc.cluster.local:9090
           query: |
             (
-              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[30s]))
+              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[15s]))
               /
-              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[30s]))
+              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[15s]))
             ) > 0.01
             and
             (
-              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[30s] offset 10s))
+              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[15s] offset 10s))
               /
-              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[30s] offset 10s))
+              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[15s] offset 10s))
             ) > 0.01
     - name: orders-errors
       interval: 10s
@@ -34,15 +34,15 @@ spec:
           address: http://prometheus.default.svc.cluster.local:9090
           query: |
             (
-              sum(rate(http_requests_total{app="orders-api", status_code=~"5.."}[30s]))
+              sum(rate(http_requests_total{app="orders-api", status_code=~"5.."}[15s]))
               /
-              sum(rate(http_requests_total{app="orders-api"}[30s]))
+              sum(rate(http_requests_total{app="orders-api"}[15s]))
             ) > 0.01
             and
             (
-              sum(rate(http_requests_total{app="orders-api", status_code=~"5.."}[30s] offset 10s))
+              sum(rate(http_requests_total{app="orders-api", status_code=~"5.."}[15s] offset 10s))
               /
-              sum(rate(http_requests_total{app="orders-api"}[30s] offset 10s))
+              sum(rate(http_requests_total{app="orders-api"}[15s] offset 10s))
             ) > 0.01
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -75,11 +75,11 @@ spec:
           # prázdný (ne 0) a metrika by zůstala Inconclusive navěky, i když je vše v pořádku.
           query: |
             (
-              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[30s]))
+              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[15s]))
               or vector(0)
             )
             /
-            sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[30s]))
+            sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[15s]))
     - name: catalog-new-version-request-count
       initialDelay: 30s
       interval: 10s
@@ -90,4 +90,4 @@ spec:
         prometheus:
           address: http://prometheus.default.svc.cluster.local:9090
           query: |
-            sum(increase(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[30s]))
+            sum(increase(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[15s]))

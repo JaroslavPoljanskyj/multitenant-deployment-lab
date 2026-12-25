@@ -16,16 +16,32 @@
 // přes "localhost" pak může mířit na něj místo na cluster - v tom případě přesměrovat
 // na jiný lokální port a nastavit CATALOG_DB_CONNECTION/ORDERS_DB_CONNECTION odpovídajícím způsobem.
 
+using System.Globalization;
 using System.Text.Json;
 using Npgsql;
 
 if (args.Length < 1)
 {
-    Console.Error.WriteLine("Použití: IntegrityCheck <cesta k NDJSON souboru s potvrzenými zápisy>");
+    Console.Error.WriteLine("Použití: IntegrityCheck <cesta k NDJSON souboru s potvrzenými zápisy> [--run-metadata <cesta>] [--summary-csv <cesta>]");
     return 1;
 }
 
 var writesPath = args[0];
+
+string? runMetadataPath = null;
+string? summaryCsvPath = null;
+var catalogPriceColumn = "Price";
+for (var i = 1; i < args.Length; i++)
+{
+    switch (args[i])
+    {
+        case "--run-metadata": runMetadataPath = args[++i]; break;
+        case "--summary-csv": summaryCsvPath = args[++i]; break;
+        // S3 prejmenovava sloupec Price -> UnitPrice (viz CLAUDE.md); bez tohohle by SELECT
+        // proti Products po migraci spadl na "column Price does not exist".
+        case "--catalog-price-column": catalogPriceColumn = args[++i]; break;
+    }
+}
 
 var catalogConnectionString = Environment.GetEnvironmentVariable("CATALOG_DB_CONNECTION")
     ?? throw new InvalidOperationException("Chybí proměnná CATALOG_DB_CONNECTION (viz k8s/.env.example).");
@@ -69,8 +85,8 @@ var lastConfirmedProductPrice = productWrites
     .GroupBy(w => w.ProductId)
     .ToDictionary(g => g.Key, g => g.OrderByDescending(w => w.Timestamp).First().Price);
 
-var dbProducts = await ReadCountsAndPricesAsync(catalogConnectionString, "Products");
-var dbOrders = await ReadCountsAndPricesAsync(ordersConnectionString, "Orders");
+var dbProducts = await ReadCountsAndPricesAsync(catalogConnectionString, "Products", catalogPriceColumn);
+var dbOrders = await ReadCountsAndPricesAsync(ordersConnectionString, "Orders", "Price");
 
 var violations = new List<string>();
 
@@ -120,14 +136,58 @@ foreach (var violation in violations)
 Console.WriteLine();
 Console.WriteLine($"Počet porušení: {violations.Count}");
 
+if (summaryCsvPath is not null)
+{
+    if (runMetadataPath is null)
+    {
+        Console.Error.WriteLine("--summary-csv vyžaduje i --run-metadata (potřebuje scénář/strategii/čas nasazení).");
+        return 1;
+    }
+    var metadataJson = JsonDocument.Parse(File.ReadAllText(runMetadataPath)).RootElement;
+    var image = metadataJson.GetProperty("image").GetString()!;
+    var scenario = image.Contains(':') ? image.Split(':')[^1].ToUpperInvariant() : image.ToUpperInvariant();
+    var strategy = metadataJson.GetProperty("strategy").GetString()!;
+    var deployStartText = DateTimeOffset.Parse(metadataJson.GetProperty("deployStart").GetString()!, CultureInfo.InvariantCulture)
+        .ToString("O", CultureInfo.InvariantCulture);
+    AppendIntegritySummary(summaryCsvPath, scenario, strategy, deployStartText, violations.Count);
+}
+
 return violations.Count == 0 ? 0 : 1;
 
-static async Task<Dictionary<Guid, (decimal Price, int Count)>> ReadCountsAndPricesAsync(string connectionString, string table)
+static void AppendIntegritySummary(string path, string scenario, string strategy, string deployStartText, int violationCount)
+{
+    const string header = "scenario;strategy;run_id;deploy_start;violations_count";
+
+    var existingLines = File.Exists(path) ? File.ReadAllLines(path) : [];
+    var dataLines = existingLines.Length > 0 ? existingLines[1..] : existingLines;
+
+    foreach (var line in dataLines)
+    {
+        var cols = line.Split(';');
+        if (cols.Length > 3 && cols[0] == scenario && cols[1] == strategy && cols[3] == deployStartText)
+        {
+            Console.WriteLine($"Radek pro {scenario}/{strategy}/{deployStartText} uz v {path} existuje, preskakuji zapis.");
+            return;
+        }
+    }
+
+    var runId = dataLines.Count(line => line.Split(';') is { Length: > 1 } cols && cols[0] == scenario && cols[1] == strategy) + 1;
+    var row = string.Join(';', scenario, strategy, runId, deployStartText, violationCount);
+
+    var isNewFile = existingLines.Length == 0;
+    using var writer = new StreamWriter(path, append: true);
+    if (isNewFile) writer.WriteLine(header);
+    writer.WriteLine(row);
+
+    Console.WriteLine($"Pripsan radek do {path} (scenario={scenario}, strategy={strategy}, run_id={runId}, violations={violationCount}).");
+}
+
+static async Task<Dictionary<Guid, (decimal Price, int Count)>> ReadCountsAndPricesAsync(string connectionString, string table, string priceColumn)
 {
     var result = new Dictionary<Guid, (decimal Price, int Count)>();
     await using var connection = new NpgsqlConnection(connectionString);
     await connection.OpenAsync();
-    await using var command = new NpgsqlCommand($"SELECT \"Id\", \"Price\" FROM \"{table}\"", connection);
+    await using var command = new NpgsqlCommand($"SELECT \"Id\", \"{priceColumn}\" FROM \"{table}\"", connection);
     await using var reader = await command.ExecuteReaderAsync();
     while (await reader.ReadAsync())
     {

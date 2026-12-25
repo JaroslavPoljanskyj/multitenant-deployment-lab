@@ -41,18 +41,18 @@ case "$STRATEGY" in
 esac
 
 breach_query() {
-  local app="$1" label_filter="$2"
+  local app="$1" label_filter="$2" window_now="$3" window_prev="$4"
   cat <<EOF
 (
-  sum(rate(http_requests_total{app="$app"${label_filter}, status_code=~"5.."}[30s]))
+  sum(rate(http_requests_total{app="$app"${label_filter}, status_code=~"5.."}[${window_now}s]))
   /
-  sum(rate(http_requests_total{app="$app"${label_filter}}[30s]))
+  sum(rate(http_requests_total{app="$app"${label_filter}}[${window_now}s]))
 ) > $THRESHOLD
 and
 (
-  sum(rate(http_requests_total{app="$app"${label_filter}, status_code=~"5.."}[30s] offset 10s))
+  sum(rate(http_requests_total{app="$app"${label_filter}, status_code=~"5.."}[${window_prev}s] offset 10s))
   /
-  sum(rate(http_requests_total{app="$app"${label_filter}}[30s] offset 10s))
+  sum(rate(http_requests_total{app="$app"${label_filter}}[${window_prev}s] offset 10s))
 ) > $THRESHOLD
 EOF
 }
@@ -71,12 +71,15 @@ rollout_phase() {
 # bez tohohle cekani by vypadek pri samotnem Recreate (stare pody uz dole, nove jeste
 # nahoru) mohl zpusobit, ze Orders selze na volani do katalogu a skript by to vyhodnotil
 # jako chybu nove verze jeste pred tim, nez vubec zacala neco obsluhovat.
+NEW_VERSION_START=0
+
 wait_for_new_version_traffic() {
   local epsilon="0.05"
   echo "$(date -u +%FT%TZ) cekam, az verze $NEW_VERSION zacne obsluhovat provoz"
   while true; do
     local query="sum(rate(http_requests_total{app=\"catalog-api\", version=\"$NEW_VERSION\"}[20s])) > $epsilon"
     if query_has_result "$query"; then
+      NEW_VERSION_START=$(date +%s)
       echo "$(date -u +%FT%TZ) verze $NEW_VERSION zacala obsluhovat provoz, spoustim vyhodnocovani"
       return
     fi
@@ -113,8 +116,24 @@ while true; do
     continue
   fi
 
-  catalog_query="$(breach_query catalog-api "$catalog_label_filter")"
-  orders_query="$(breach_query orders-api "")"
+  # Okno roste od T0 (NEW_VERSION_START) ke stropu 15 s, mista pevnych 15 s od "ted" -
+  # jinak by prvni vyhodnoceni po startu smycky poradne sahalo i do doby pred tim, nez
+  # nova verze vubec zacala obsluhovat provoz (viz komentar u wait_for_new_version_traffic).
+  elapsed=$(( $(date +%s) - NEW_VERSION_START ))
+  window_now=$elapsed
+  if (( window_now > 15 )); then window_now=15; fi
+  window_prev=$(( elapsed - 10 ))
+  if (( window_prev > 15 )); then window_prev=15; fi
+
+  if (( window_now < 5 || window_prev < 5 )); then
+    # Prilis brzy po T0 na smysluplne okno (min. jeden scrape interval dat) - necekat
+    # na vysledek, jen pockat na dalsi tik.
+    sleep "$INTERVAL"
+    continue
+  fi
+
+  catalog_query="$(breach_query catalog-api "$catalog_label_filter" "$window_now" "$window_prev")"
+  orders_query="$(breach_query orders-api "" "$window_now" "$window_prev")"
 
   if query_has_result "$catalog_query" || query_has_result "$orders_query"; then
     rollback

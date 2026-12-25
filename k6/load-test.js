@@ -18,8 +18,10 @@ import exec from 'k6/execution';
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:5100';
 const TIMEOUT = '2s';
 
-// TODO: intenzitu a poměr operací stanoví pilotní ověření - zatím orientační výchozí hodnoty.
-const ARRIVAL_RATE = Number(__ENV.ARRIVAL_RATE || 5);
+// Intenzita stanovena pilotním ověřením (2026-12-23): při ARRIVAL_RATE=5/tenant na
+// realistickém rozpočtu CPU (viz k8s/*.yaml resources) selhávalo až 5 % požadavků
+// (Orders 19 %) - přetížení, ne skutečná chyba. Při 2/tenant čisté 0 % s rezervou.
+const ARRIVAL_RATE = Number(__ENV.ARRIVAL_RATE || 2);
 const PRE_ALLOCATED_VUS = Number(__ENV.PRE_ALLOCATED_VUS || 10);
 const MAX_VUS = Number(__ENV.MAX_VUS || 20);
 const DURATION = __ENV.DURATION || '2m';
@@ -62,11 +64,11 @@ function authHeaders(token) {
 // Muj navrh: prvni pozadavek z cerstveho k6 kontejneru na host.docker.internal obcas
 // neprojde (studeny start site), i kdyz backend bezi v poradku - tenhle retry je jen
 // v setup() (pred merenym oknem), takze nema vliv na merene metriky.
-function postWithRetry(url, body, headers, maxAttempts = 5) {
+function postWithRetry(url, body, headers, maxAttempts = 20) {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const res = http.post(url, body, { headers, timeout: TIMEOUT });
     if (res.body !== null) return res;
-    if (attempt < maxAttempts) sleep(0.5);
+    if (attempt < maxAttempts) sleep(1);
   }
   throw new Error(`setup: opakovane selhani POST ${url} po ${maxAttempts} pokusech`);
 }

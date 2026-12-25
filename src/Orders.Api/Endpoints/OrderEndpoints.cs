@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Orders.Api;
 using Orders.Api.Domain;
 using Orders.Api.Infrastructure;
 
@@ -24,7 +26,7 @@ namespace Orders.Api.Endpoints
                 return Results.Ok(order);
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
 
-            app.MapPost("/orders", async (OrdersDbContext db, CatalogApiClient catalogApiClient, CreateOrderRequest request, HttpContext httpContext) =>
+            app.MapPost("/orders", async (OrdersDbContext db, CatalogApiClient catalogApiClient, CreateOrderRequest request, HttpContext httpContext, ILogger<Program> logger) =>
             {
                 var tenantId = httpContext.User.FindFirst("tenant_id")?.Value;
                 if (tenantId == null)
@@ -41,6 +43,7 @@ namespace Orders.Api.Endpoints
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
                 {
+                    logger.LogWarning(ex, "Volani katalogu pro produkt {ProductId} selhalo", request.ProductId);
                     return Results.StatusCode(StatusCodes.Status502BadGateway);
                 }
 

@@ -17,6 +17,23 @@ spec:
       - /orders-api
 ---
 apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: catalog-retry
+spec:
+  retry:
+    attempts: 2
+    initialInterval: 100ms
+---
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: catalog-fast-dial
+spec:
+  forwardingTimeouts:
+    dialTimeout: 1s
+---
+apiVersion: traefik.io/v1alpha1
 kind: TraefikService
 metadata:
   name: catalog-api-weighted
@@ -26,9 +43,11 @@ spec:
       - name: catalog-api-stable
         port: 80
         weight: 100
+        serversTransport: catalog-fast-dial
       - name: catalog-api-canary
         port: 80
         weight: 0
+        serversTransport: catalog-fast-dial
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
@@ -42,6 +61,7 @@ spec:
       kind: Rule
       middlewares:
         - name: strip-catalog-prefix
+        - name: catalog-retry
       services:
         - name: catalog-api-weighted
           kind: TraefikService

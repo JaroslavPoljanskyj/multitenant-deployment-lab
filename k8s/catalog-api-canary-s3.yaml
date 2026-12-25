@@ -1,0 +1,89 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-api-stable
+spec:
+  selector:
+    app: catalog-api
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-api-canary
+spec:
+  selector:
+    app: catalog-api
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: catalog-api
+spec:
+  replicas: 3
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: catalog-api
+  template:
+    metadata:
+      labels:
+        app: catalog-api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+    spec:
+      containers:
+        - name: catalog-api
+          image: multitenant-deployment-lab-catalog-api:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8080
+          env:
+            - name: APP_VERSION
+              value: "v1"
+          envFrom:
+            - secretRef:
+                name: catalog-api-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 150Mi
+            limits:
+              cpu: 1000m
+              memory: 300Mi
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 3
+  strategy:
+    canary:
+      canaryService: catalog-api-canary
+      stableService: catalog-api-stable
+      trafficRouting:
+        traefik:
+          weightedTraefikServiceName: catalog-api-weighted
+      # S3 varianta (CLAUDE.md: "v S3 se pravidlo detekce nepoužije a Canary projde kroky
+      # se stejnými pauzami az do 100% bez vyhodnocení") - žádná prubezna safety-net analýza,
+      # mezi kroky jen cekani stejne dlouhe jako by trvala brana (30s initialDelay + 2x10s
+      # interval = 40s v catalog-api-analysis.yaml), ne skutecne vyhodnoceni chybovosti.
+      steps:
+        - setWeight: 5
+        - pause: { duration: 40s }
+        - setWeight: 25
+        - pause: { duration: 40s }
+        - setWeight: 50
+        - pause: { duration: 40s }
+        - setWeight: 100

@@ -39,8 +39,8 @@ set -a
 source "$ENV_FILE"
 set +a
 
-CATALOG_DB_CONNECTION="${CATALOG_DB_CONNECTION:-Host=localhost;Port=5432;Database=CatalogDb;Username=Jerry;Password=$POSTGRES_SUPERUSER_PASSWORD}"
-ORDERS_DB_CONNECTION="${ORDERS_DB_CONNECTION:-Host=localhost;Port=5432;Database=OrdersDb;Username=Jerry;Password=$POSTGRES_SUPERUSER_PASSWORD}"
+CATALOG_DB_CONNECTION="${CATALOG_DB_CONNECTION:-Host=localhost;Port=15432;Database=CatalogDb;Username=Jerry;Password=$POSTGRES_SUPERUSER_PASSWORD}"
+ORDERS_DB_CONNECTION="${ORDERS_DB_CONNECTION:-Host=localhost;Port=15432;Database=OrdersDb;Username=Jerry;Password=$POSTGRES_SUPERUSER_PASSWORD}"
 
 echo "== Mažu dřívější workload catalog-api (bez ohledu na předchozí strategii) =="
 kubectl delete deployment catalog-api --ignore-not-found
@@ -62,8 +62,23 @@ else
 fi
 
 echo "== Resetuji CatalogDb (schéma + data) =="
+# Navrat na "0" dela pres vetev scenario/s3 (ne hlavni src/Catalog.Api), i kdyz se prave
+# netestuje S3 - jeji migrace jsou nadmnozina (vsechno z main + prejmenovani sloupce).
+# Kdyby se "0" delalo pres main, migraci RenamePriceToUnitPrice neumi rozpoznat/vratit
+# (neni v jeji sestaveni) - po libovolnem drivejsim S3 behu by tak zustal nekonzistentni
+# stav: historie migraci rika "aplikovano", ale sloupec uz by byl zpatky na "Price"
+# (pres jinou cestu), takze dalsi pokus o aplikaci S3 migrace by se tise preskocil
+# jako "already up to date" a nova verze by pak padala na chybejicim UnitPrice.
+S3_WORKTREE="$(dirname "$0")/../../mdl-s3-migration"
+if [[ -d "$S3_WORKTREE" ]]; then
+  dotnet build "$S3_WORKTREE/src/Catalog.Api"
+  dotnet ef database update 0 --no-build --project "$S3_WORKTREE/src/Catalog.Api" --startup-project "$S3_WORKTREE/src/Catalog.Api" --connection "$CATALOG_DB_CONNECTION"
+else
+  echo "Pozor: worktree $S3_WORKTREE nenalezen, navrat na 0 jde jen pres main - po libovolnem S3 behu muze zustat nekonzistentni historie migraci (viz komentar vyse)." >&2
+  dotnet build src/Catalog.Api
+  dotnet ef database update 0 --no-build --project src/Catalog.Api --startup-project src/Catalog.Api --connection "$CATALOG_DB_CONNECTION"
+fi
 dotnet build src/Catalog.Api
-dotnet ef database update 0 --no-build --project src/Catalog.Api --startup-project src/Catalog.Api --connection "$CATALOG_DB_CONNECTION"
 dotnet ef database update $CATALOG_MIGRATION --no-build --project src/Catalog.Api --startup-project src/Catalog.Api --connection "$CATALOG_DB_CONNECTION"
 
 echo "== Zakládám pevný vzorek produktů pro test Blue/Green před přepnutím =="
