@@ -499,3 +499,5 @@ k6/pilot-runs/
 
 # Claude Code local tooling (not part of the project)
 .claude/
+
+k6/.argo-deploy-complete-at
