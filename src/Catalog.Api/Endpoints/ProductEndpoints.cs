@@ -41,16 +41,16 @@ namespace Catalog.Api.Endpoints
 
             }).RequireAuthorization().AddEndpointFilter<TenantContextFilter>();
 
-            app.MapPut("/products/{id}/price", async (CatalogDbContext db, Guid id, UpdateProductPriceRequest request) =>
+            app.MapPut("/products/{id}/price", async (CatalogDbContext db, Guid id, UpdateProductPriceRequest request, CancellationToken cancellationToken) =>
             {
-                var product = await db.Products.FindAsync(id);
+                var product = await db.Products.FindAsync(new object[] { id }, cancellationToken);
                 if (product == null)
                 {
                     return Results.NotFound();
                 }
 
                 product.Price = request.Price;
-                await db.SaveChangesAsync();
+                await db.SaveChangesAsync(cancellationToken);
 
                 return Results.Ok(new { product.Id, product.Price });
 
