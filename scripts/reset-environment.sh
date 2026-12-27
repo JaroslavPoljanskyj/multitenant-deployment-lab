@@ -45,6 +45,10 @@ ORDERS_DB_CONNECTION="${ORDERS_DB_CONNECTION:-Host=localhost;Port=15432;Database
 echo "== Mažu dřívější workload catalog-api (bez ohledu na předchozí strategii) =="
 kubectl delete deployment catalog-api --ignore-not-found
 kubectl delete rollout catalog-api --ignore-not-found
+# Čekat, až staré pody doopravdy zaniknou - jinak mohou ještě chvíli dožívat a (při
+# opakovaném použití stejné hodnoty APP_VERSION) zmást detection-rule.sh, že nová verze
+# už obsluhuje provoz dřív, než je doopravdy nasazená (viz CLAUDE.md, pilotní nález).
+kubectl wait --for=delete pod -l app=catalog-api --timeout=60s 2>/dev/null || true
 
 echo "== Nasazuji čistou verzi v1 pro strategii: $STRATEGY =="
 case "$STRATEGY" in
