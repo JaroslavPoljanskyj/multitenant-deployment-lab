@@ -14,19 +14,23 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Restore
-        run: dotnet restore
+      - name: Test Catalog.Api (vcetne integracnich testu s Testcontainers)
+        run: dotnet test tests/Catalog.Api.Tests --configuration Release
 
-      - name: Test (vcetne integracnich testu s Testcontainers)
-        run: dotnet test --configuration Release
+      - name: Test Orders.Api (vcetne integracnich testu s Testcontainers)
+        run: dotnet test tests/Orders.Api.Tests --configuration Release
 
   build-images:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [Catalog.Api, Orders.Api]
+        include:
+          - service: Catalog.Api
+            tag: catalog-api
+          - service: Orders.Api
+            tag: orders-api
     steps:
       - uses: actions/checkout@v4
 
       - name: Build image
-        run: docker build -f src/${{ matrix.service }}/Dockerfile -t ${{ matrix.service }}:ci .
+        run: docker build -f src/${{ matrix.service }}/Dockerfile -t ${{ matrix.tag }}:ci .
