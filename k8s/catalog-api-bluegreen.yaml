@@ -50,6 +50,11 @@ metadata:
 spec:
   replicas: 3
   revisionHistoryLimit: 2
+  # Bez tohohle by navrat (kubectl argo rollouts undo) znovu spustil prePromotionAnalysis
+  # (smoke test na nahledove verzi) pred prepnutim, misto aby jen okamzite prepnul provoz
+  # zpet na uz bezici stare prostredi - nikdy empiricky neovereno, nalez auditu 28. 12.
+  rollbackWindow:
+    revisions: 1
   selector:
     matchLabels:
       app: catalog-api

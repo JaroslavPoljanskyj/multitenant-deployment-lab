@@ -150,24 +150,19 @@ else
     // pokud tesne po prevzeti jeste dobihaji chyby z predchoziho stavu.
     originalRestored = FindFullTakeoverTime(trafficByVersion, options.OriginalVersion, afterOrAt: firstFaultTime.Value,
         gridStart: trafficQueryStart, gridEnd: loadEnd, gridStep: trafficStep);
+    // osnova.md/tabulka 7: "obnoven A VYDRZEL do konce mericiho okna" - nehleda tedy jen PRVNI
+    // okamzik pod prahem (to by potvrdilo jen docasny pokles, ne trvale obnoveni - nalez auditu
+    // 28. 12.), ale prvni okamzik, od ktereho uz chybovost az do konce okna neprekroci prah ani
+    // jednou. Kdyby doslo k docasnemu obnoveni, pak k relapsu a az pak k trvalemu obnoveni, tahle
+    // funkce preskoci ten nestabilni prvni pokus a najde az ten skutecne trvaly (nalez 3. auditu
+    // 28. 12. - puvodni verze teto opravy by naopak cely beh oznacila jako neobnoveny).
     recoveryConfirmedAt = originalRestored is null
         ? null
-        : FindFirstTrailingWindowBelowThreshold(k6Points, from: originalRestored.Value, to: loadEnd,
+        : FindFirstSustainedRecovery(k6Points, from: originalRestored.Value, to: loadEnd,
             window: TimeSpan.FromSeconds(15), threshold: options.Threshold);
-    // osnova.md/tabulka 7: "obnoven A VYDRZEL do konce mericiho okna" - nestaci najit PRVNI
-    // okamzik pod prahem (to jen potvrzuje, ze obnoveni zacalo), je potreba i overit, ze se
-    // chybovost uz do konce okna znovu nevratila nad prah (nalez auditu 28. 12., puvodne tahle
-    // druha cast chybela).
-    var sustained = recoveryConfirmedAt is not null
-        && IsRecoverySustainedUntilEnd(k6Points, from: recoveryConfirmedAt.Value, to: loadEnd,
-            window: TimeSpan.FromSeconds(15), threshold: options.Threshold);
-    recovered = recoveryConfirmedAt is not null && sustained;
+    recovered = recoveryConfirmedAt is not null;
 
     Console.WriteLine($"Prvni selhani po nasazeni nove verze: {firstFaultTime:O}");
-    if (recoveryConfirmedAt is not null && !sustained)
-    {
-        Console.WriteLine($"Chybovost se docasne vratila pod prah od {recoveryConfirmedAt:O}, ale pred koncem okna znovu prekrocila 15s prah - obnoveni se nepocita jako uspesne.");
-    }
     if (!recovered)
     {
         Console.WriteLine("Uspesnost obnovy: NE (do konce okna se chybovost zatez trvale nevratila pod prah za poslednich 15 s, nebo se provoz nevratil na puvodni verzi).");
@@ -408,11 +403,13 @@ static DateTimeOffset? FindFirstTrafficTime(List<PromSeries> trafficByVersion, s
 }
 
 // Najde PRVNI okamzik T (kandidati = casy jednotlivych pozadavku k6 >= "from", presnejsi nez
-// mrizka Promethea), kdy chybovost pozadavku zateze za POSLEDNICH "window" (trailing, konci
-// presne v T) je <= threshold. Tohle je presne pravidlo z osnova.md ("chybovost pozadavku
-// zateze za poslednich 15 s je <= 1 %") - NE prumer chybovosti za cely zbytek okna az do konce
-// (puvodni, chybna verze teto funkce, nalez auditu 28. 12. - viz osnova.md).
-static DateTimeOffset? FindFirstTrailingWindowBelowThreshold(List<K6RequestPoint> points, DateTimeOffset from, DateTimeOffset to, TimeSpan window, double threshold)
+// mrizka Promethea), od ktereho uz chybovost pozadavku zateze za POSLEDNICH "window" (trailing)
+// neprekroci "threshold" az do "to" (konec mericiho okna) - presne pravidlo z osnova.md/tabulky 7
+// ("obnoven A VYDRZEL do konce okna"). Kdyby doslo k docasnemu poklesu pod prah, pak k relapsu a
+// az pak k trvalemu obnoveni, tahle funkce preskoci ten nestabilni prvni pokus a vrati az okamzik
+// skutecne trvaleho obnoveni (nalez 3. auditu 28. 12. - drivejsi dvoufazova verze teto opravy by
+// takovy beh chybne oznacila jako neobnoveny, protoze uvizla na tom prvnim, nestabilnim pokusu).
+static DateTimeOffset? FindFirstSustainedRecovery(List<K6RequestPoint> points, DateTimeOffset from, DateTimeOffset to, TimeSpan window, double threshold)
 {
     var candidates = points.Where(p => p.Time >= from && p.Time <= to).Select(p => p.Time).Distinct().OrderBy(t => t).ToList();
     foreach (var t in candidates)
@@ -420,12 +417,13 @@ static DateTimeOffset? FindFirstTrailingWindowBelowThreshold(List<K6RequestPoint
         var trailing = points.Where(p => p.Time > t - window && p.Time <= t).ToList();
         if (trailing.Count == 0) continue;
         var failed = trailing.Count(p => p.Failed);
-        if ((double)failed / trailing.Count <= threshold) return t;
+        if ((double)failed / trailing.Count > threshold) continue;
+        if (IsRecoverySustainedUntilEnd(points, from: t, to: to, window: window, threshold: threshold)) return t;
     }
     return null;
 }
 
-// Overi, ze od "from" (= recoveryConfirmedAt) do "to" (= loadEnd) uz zadne dalsi trailing "window"
+// Overi, ze od "from" (= kandidat na obnoveni) do "to" (= loadEnd) uz zadne dalsi trailing "window"
 // okno neprekroci "threshold" - tabulka 7/osnova.md vyzaduje, aby obnoveny provoz "vydrzel do konce
 // mericiho okna", ne jen ze v jednom okamziku byla chybovost docasne pod prahem (nalez auditu 28. 12.).
 static bool IsRecoverySustainedUntilEnd(List<K6RequestPoint> points, DateTimeOffset from, DateTimeOffset to, TimeSpan window, double threshold)

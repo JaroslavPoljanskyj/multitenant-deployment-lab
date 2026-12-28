@@ -27,6 +27,14 @@ metadata:
 spec:
   replicas: 3
   revisionHistoryLimit: 2
+  # Bez tohohle by navrat po dokonceni na 100 % (scripts/detection-rule.sh/externi skript ->
+  # "kubectl argo rollouts undo") spustil NOVY canary rollout zpet na v1 - se vsemi kroky a
+  # analyzou znovu, a ta analyza by porad sledovala { new-version: <chybna verze> } (viz
+  # k8s/catalog-api-analysis.yaml), protoze deploy-version.sh pri "undo" sed substituci nespousti.
+  # rollbackWindow umoznuje Argu rozpoznat navrat na nedavnou (<= revisionHistoryLimit) revizi
+  # a provest ho rovnou (preskocit kroky i analyzu) - nalez auditu 28. 12.
+  rollbackWindow:
+    revisions: 1
   selector:
     matchLabels:
       app: catalog-api
@@ -79,18 +87,18 @@ spec:
         templates:
           - templateName: catalog-rollback-safety-net
         args:
-          - name: canary-hash
-            valueFrom:
-              podTemplateHashValue: Latest
+          # Placeholder "v1" nahrazuje scripts/deploy-version.sh stejnym sed, jako APP_VERSION
+          # env var nize - filtr podle version, ne rollouts_pod_template_hash (nalez auditu 28. 12.).
+          - name: new-version
+            value: "v1"
       steps:
         - setWeight: 5
         - analysis:
             templates:
               - templateName: catalog-canary-step-gate
             args:
-              - name: canary-hash
-                valueFrom:
-                  podTemplateHashValue: Latest
+              - name: new-version
+                value: "v1"
               # Stanoveno pilotem (2026-12-24): při ARRIVAL_RATE=2/tenant dostává nová
               # verze na kroku 5 % typicky ~4,5 požadavku za 15s okno - 2 je bezpečně
               # pod tímto průměrem (odolné vůči běžnému kolísání), ale vyřadí degenerovaný
@@ -102,9 +110,8 @@ spec:
             templates:
               - templateName: catalog-canary-step-gate
             args:
-              - name: canary-hash
-                valueFrom:
-                  podTemplateHashValue: Latest
+              - name: new-version
+                value: "v1"
               - name: min-requests
                 value: "2"
         - setWeight: 50
@@ -112,9 +119,8 @@ spec:
             templates:
               - templateName: catalog-canary-step-gate
             args:
-              - name: canary-hash
-                valueFrom:
-                  podTemplateHashValue: Latest
+              - name: new-version
+                value: "v1"
               - name: min-requests
                 value: "2"
         - setWeight: 100

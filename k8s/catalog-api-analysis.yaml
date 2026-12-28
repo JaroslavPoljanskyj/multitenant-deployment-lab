@@ -4,7 +4,7 @@ metadata:
   name: catalog-rollback-safety-net
 spec:
   args:
-    - name: canary-hash
+    - name: new-version
   metrics:
     - name: catalog-new-version-errors
       interval: 10s
@@ -15,15 +15,15 @@ spec:
           address: http://prometheus.default.svc.cluster.local:9090
           query: |
             (
-              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[15s]))
+              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}", status_code=~"5.."}[15s]))
               /
-              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[15s]))
+              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}"}[15s]))
             ) > 0.01
             and
             (
-              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[15s] offset 10s))
+              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}", status_code=~"5.."}[15s] offset 10s))
               /
-              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[15s] offset 10s))
+              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}"}[15s] offset 10s))
             ) > 0.01
     - name: orders-errors
       interval: 10s
@@ -51,7 +51,13 @@ metadata:
   name: catalog-canary-step-gate
 spec:
   args:
-    - name: canary-hash
+    # Drive filtr "version" (z APP_VERSION), ne rollouts_pod_template_hash - sjednoceno
+    # s externim scripts/detection-rule.sh (nalez auditu 28. 12.: CLAUDE.md i osnova.md
+    # vyzaduji pro vsechny strategie STEJNY dotaz filtrovany labelem version; Argo-only
+    # rollouts_pod_template_hash by znamenal, ze Canary pouziva jiny dotaz nez ostatni).
+    # Hodnotu doplnuje scripts/deploy-version.sh stejnym sed substituovanim jako u
+    # APP_VERSION v k8s/catalog-api-canary.yaml (placeholder "v1" nize).
+    - name: new-version
     # TODO: hodnotu stanoví pilot (viz osnova.md, parametry strategie Canary) - placeholder níže v
     # k8s/catalog-api-canary.yaml nutně dolaď před reálným měřením.
     - name: min-requests
@@ -65,14 +71,19 @@ spec:
       initialDelay: 30s
       interval: 10s
       count: 2
-      # failureLimit bez hodnoty defaultuje v Argo na 0 - jediné spatne mereni by
-      # tak krok rovnou shodilo na Failed (a vratilo nasazeni zpet), misto aby
-      # cekalo na druhe po sobe jdouci jako vsude jinde (viz osnova.md: "2 po sobe
-      # jdoucich"). failureLimit: 1 = teprve 2. spatne mereni z techto 2 (count: 2)
-      # zpusobi Failed.
-      failureLimit: 1
+      # Puvodni failureLimit: 1 (28. 12.) resil jen to, ze bez nej jedno spatne
+      # mereni rovnou Fail/abort (defaultni failureLimit je 0) - ale vedlejsim
+      # efektem bylo, ze 1 spatne + 1 dobre mereni z tech 2 (count: 2) uz failureLimit
+      # neprekroci, takze Argo krok vyhodnoti jako Successful a Canary pokracuje
+      # dalsim krokem. Osnova.md ale vyzaduje pokracovat jen kdyz jsou OBE mereni
+      # pod prahem, jinak cekat (Inconclusive), ne pokracovat ani Fail/abort - o
+      # abort/navrat se uz nezavisle a spravne (2 po sobe jdouci okna) stara
+      # catalog-rollback-safety-net nize. Proto misto failureLimit zde stejny vzor
+      # jako u nasledujici metriky "catalog-new-version-request-count": failureCondition
+      # "false" - prekroceni prahu tak nikdy neznamena Failed, jen chybejici
+      # Successful (= Inconclusive -> pauza), presne jako pri nedostatku dat.
       successCondition: "len(result) > 0 and result[0] <= 0.01"
-      failureCondition: "len(result) > 0 and result[0] > 0.01"
+      failureCondition: "false"
       provider:
         prometheus:
           address: http://prometheus.default.svc.cluster.local:9090
@@ -81,11 +92,11 @@ spec:
           # prázdný (ne 0) a metrika by zůstala Inconclusive navěky, i když je vše v pořádku.
           query: |
             (
-              sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}", status_code=~"5.."}[15s]))
+              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}", status_code=~"5.."}[15s]))
               or vector(0)
             )
             /
-            sum(rate(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[15s]))
+            sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}"}[15s]))
     - name: catalog-new-version-request-count
       initialDelay: 30s
       interval: 10s
@@ -102,4 +113,4 @@ spec:
         prometheus:
           address: http://prometheus.default.svc.cluster.local:9090
           query: |
-            sum(increase(http_requests_total{app="catalog-api", rollouts_pod_template_hash="{{args.canary-hash}}"}[15s]))
+            sum(increase(http_requests_total{app="catalog-api", version="{{args.new-version}}"}[15s]))
