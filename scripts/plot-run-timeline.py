@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Ilustracni graf jednoho pilotniho/merenecho behu - ne vysledkovy graf do kapitoly
-Vysledky (ten potrebuje median a rozsah z vice opakovani, viz CLAUDE.md). Tohle jen
+Vysledky (ten potrebuje median a rozsah z vice opakovani). Tohle jen
 vizualizuje jeden konkretni beh: provoz podle verze, chybovost zateze a naroky na
 prostredky v case, se znackami okamziku z pravidla detekce/obnovy.
 

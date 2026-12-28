@@ -1,3 +1,10 @@
+# Okno pravidla detekce vraceno z 15s na 30s: u S2 jsou selhani Orders vzacna a narazova
+# (jednotky objednavek/15s pri nizsich vahach Canary), takze 15s okno davalo "0 vs par"
+# nahodne, ne plynule rostouci pomer - 2 po sobe jdouci 15s okna (s 10s odsazenim, tedy
+# jen 5s/15s=33% prekryvu) se tak casto neshodla, ani kdyz chyba byla jasne pritomna.
+# 30s okno (shoduje se s textem prace) zdvojnasobuje pocet vzorku A zvysuje prekryv
+# sousednich oken na 20s/30s=67%, takze uz si navzajem neodporuji tak casto. Overeno
+# primo proti historickym datum z Promethea.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -15,15 +22,15 @@ spec:
           address: http://prometheus.default.svc.cluster.local:9090
           query: |
             (
-              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}", status_code=~"5.."}[15s]))
+              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}", status_code=~"5.."}[30s]))
               /
-              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}"}[15s]))
+              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}"}[30s]))
             ) > 0.01
             and
             (
-              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}", status_code=~"5.."}[15s] offset 10s))
+              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}", status_code=~"5.."}[30s] offset 10s))
               /
-              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}"}[15s] offset 10s))
+              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}"}[30s] offset 10s))
             ) > 0.01
     - name: orders-errors
       interval: 10s
@@ -34,15 +41,15 @@ spec:
           address: http://prometheus.default.svc.cluster.local:9090
           query: |
             (
-              sum(rate(http_requests_total{app="orders-api", status_code=~"5.."}[15s]))
+              sum(rate(http_requests_total{app="orders-api", status_code=~"5.."}[30s]))
               /
-              sum(rate(http_requests_total{app="orders-api"}[15s]))
+              sum(rate(http_requests_total{app="orders-api"}[30s]))
             ) > 0.01
             and
             (
-              sum(rate(http_requests_total{app="orders-api", status_code=~"5.."}[15s] offset 10s))
+              sum(rate(http_requests_total{app="orders-api", status_code=~"5.."}[30s] offset 10s))
               /
-              sum(rate(http_requests_total{app="orders-api"}[15s] offset 10s))
+              sum(rate(http_requests_total{app="orders-api"}[30s] offset 10s))
             ) > 0.01
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -52,9 +59,9 @@ metadata:
 spec:
   args:
     # Drive filtr "version" (z APP_VERSION), ne rollouts_pod_template_hash - sjednoceno
-    # s externim scripts/detection-rule.sh (nalez auditu 28. 12.: CLAUDE.md i osnova.md
-    # vyzaduji pro vsechny strategie STEJNY dotaz filtrovany labelem version; Argo-only
-    # rollouts_pod_template_hash by znamenal, ze Canary pouziva jiny dotaz nez ostatni).
+    # s externim scripts/detection-rule.sh, protoze pro vsechny strategie plati STEJNY
+    # dotaz filtrovany labelem version; Argo-only rollouts_pod_template_hash by znamenal,
+    # ze Canary pouziva jiny dotaz nez ostatni.
     # Hodnotu doplnuje scripts/deploy-version.sh stejnym sed substituovanim jako u
     # APP_VERSION v k8s/catalog-api-canary.yaml (placeholder "v1" nize).
     - name: new-version
@@ -92,11 +99,11 @@ spec:
           # prázdný (ne 0) a metrika by zůstala Inconclusive navěky, i když je vše v pořádku.
           query: |
             (
-              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}", status_code=~"5.."}[15s]))
+              sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}", status_code=~"5.."}[30s]))
               or vector(0)
             )
             /
-            sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}"}[15s]))
+            sum(rate(http_requests_total{app="catalog-api", version="{{args.new-version}}"}[30s]))
     - name: catalog-new-version-request-count
       initialDelay: 30s
       interval: 10s
@@ -113,4 +120,4 @@ spec:
         prometheus:
           address: http://prometheus.default.svc.cluster.local:9090
           query: |
-            sum(increase(http_requests_total{app="catalog-api", version="{{args.new-version}}"}[15s]))
+            sum(increase(http_requests_total{app="catalog-api", version="{{args.new-version}}"}[30s]))

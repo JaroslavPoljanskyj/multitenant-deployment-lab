@@ -106,7 +106,8 @@ Console.WriteLine();
 Console.WriteLine("== Naroky na prostredky (soucet pres catalog-api + orders-api pody) ==");
 // [15s], ne [1m] - minutove okno rozmazavalo kratke spicky CPU pres celou minutu a spicku
 // podhodnocovalo (nalez auditu 28. 12.); 15s odpovida scrape intervalu Promethea (5s, tedy 3
-// vzorky) a stejnemu oknu, co uz projekt pouziva jinde (pravidlo detekce, referencni usek).
+// vzorky) - staci na stabilni odhad CPU spicky, nezavisle na oknu pravidla detekce (30s -
+// jina velicina, jiny duvod volby, schvalne se nemeni spolu).
 var cpuSeries = await QueryRangeAsync(http,
     "sum(rate(process_cpu_seconds_total{app=~\"catalog-api|orders-api\"}[15s]))",
     referenceStart, loadEnd, "5s");
@@ -146,7 +147,8 @@ else
 {
     // originalRestored je jen NEJDRIVEJSI mozny kandidat (prvni okamzik, kdy VESKERY provoz
     // uz obsluhuje puvodni verze) - podminka "a" z osnova.md. Samotne obnoveni ale vyzaduje
-    // i podminku "b" (chybovost za poslednich 15 s <= prah) - ta muze byt splnena az pozdeji,
+    // i podminku "b" (chybovost za poslednich 30 s <= prah, stejne okno jako pravidlo
+    // detekce) - ta muze byt splnena az pozdeji,
     // pokud tesne po prevzeti jeste dobihaji chyby z predchoziho stavu.
     originalRestored = FindFullTakeoverTime(trafficByVersion, options.OriginalVersion, afterOrAt: firstFaultTime.Value,
         gridStart: trafficQueryStart, gridEnd: loadEnd, gridStep: trafficStep);
@@ -159,18 +161,18 @@ else
     recoveryConfirmedAt = originalRestored is null
         ? null
         : FindFirstSustainedRecovery(k6Points, from: originalRestored.Value, to: loadEnd,
-            window: TimeSpan.FromSeconds(15), threshold: options.Threshold);
+            window: TimeSpan.FromSeconds(30), threshold: options.Threshold);
     recovered = recoveryConfirmedAt is not null;
 
     Console.WriteLine($"Prvni selhani po nasazeni nove verze: {firstFaultTime:O}");
     if (!recovered)
     {
-        Console.WriteLine("Uspesnost obnovy: NE (do konce okna se chybovost zatez trvale nevratila pod prah za poslednich 15 s, nebo se provoz nevratil na puvodni verzi).");
+        Console.WriteLine("Uspesnost obnovy: NE (do konce okna se chybovost zatez trvale nevratila pod prah za poslednich 30 s, nebo se provoz nevratil na puvodni verzi).");
     }
     else
     {
         Console.WriteLine($"Puvodni verze prevzala provoz zpet od: {originalRestored:O}");
-        Console.WriteLine($"Obnoveni potvrzeno (chybovost za poslednich 15 s <= {options.Threshold:P0}) od: {recoveryConfirmedAt:O}");
+        Console.WriteLine($"Obnoveni potvrzeno (chybovost za poslednich 30 s <= {options.Threshold:P0}) od: {recoveryConfirmedAt:O}");
         Console.WriteLine($"Doba obnovy: {(recoveryConfirmedAt!.Value - firstFaultTime.Value).TotalSeconds:F1} s");
         Console.WriteLine("Uspesnost obnovy: ANO");
     }
@@ -444,7 +446,8 @@ static bool IsRecoverySustainedUntilEnd(List<K6RequestPoint> points, DateTimeOff
 // okamzik, kdy zacne ustalena zatez. Prvnich ~15-20 s referencniho useku tak muze mit nulovy nebo
 // jen nabihajici provoz (overeno na datech), coz umele snizuje referencni prumer CPU/RAM. Misto
 // celych "referenceStart..deployStart" se proto bere jen poslednich 15 s pred "deployStart", kdy je
-// provoz uz prokazatelne ustaleny (stejne okno jako jinde v projektu - trailing 15 s).
+// provoz uz prokazatelne ustaleny (nezavisle na oknu pravidla detekce, ktere je od 28. 12. 30s -
+// zde jde jen o to, mit dost ustalenych vzorku na prumer CPU/RAM, 15s pro to staci).
 static (double? ReferenceAvg, double? DeploymentMax) ReportResourceMetric(List<PromSeries> series, DateTimeOffset referenceStart, DateTimeOffset deployStart, DateTimeOffset loadEnd,
     string name, string unit, Func<double, string> format)
 {

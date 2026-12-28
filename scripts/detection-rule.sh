@@ -116,14 +116,14 @@ while true; do
     continue
   fi
 
-  # Okno roste od T0 (NEW_VERSION_START) ke stropu 15 s, mista pevnych 15 s od "ted" -
+  # Okno roste od T0 (NEW_VERSION_START) ke stropu 30 s, mista pevnych 30 s od "ted" -
   # jinak by prvni vyhodnoceni po startu smycky poradne sahalo i do doby pred tim, nez
   # nova verze vubec zacala obsluhovat provoz (viz komentar u wait_for_new_version_traffic).
   elapsed=$(( $(date +%s) - NEW_VERSION_START ))
   window_now=$elapsed
-  if (( window_now > 15 )); then window_now=15; fi
+  if (( window_now > 30 )); then window_now=30; fi
   window_prev=$(( elapsed - 10 ))
-  if (( window_prev > 15 )); then window_prev=15; fi
+  if (( window_prev > 30 )); then window_prev=30; fi
 
   if (( window_now < 5 || window_prev < 5 )); then
     # Prilis brzy po T0 na smysluplne okno (min. jeden scrape interval dat) - necekat

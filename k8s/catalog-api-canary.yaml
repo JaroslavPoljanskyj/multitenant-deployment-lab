@@ -105,10 +105,10 @@ spec:
             args:
               - name: new-version
                 value: "v1"
-              # Stanoveno pilotem (2026-12-24): při ARRIVAL_RATE=2/tenant dostává nová
-              # verze na kroku 10 % typicky ~9 požadavku za 15s okno - 2 je bezpečně
-              # pod tímto průměrem (odolné vůči běžnému kolísání), ale vyřadí degenerovaný
-              # případ 0-1 náhodného požadavku.
+              # Stanoveno pilotem (2026-12-24, prepocteno 28. 12. po navratu okna na 30 s):
+              # při ARRIVAL_RATE=2/tenant dostává nová verze na kroku 10 % typicky ~18
+              # požadavků za 30s okno - 2 je bezpečně pod tímto průměrem (odolné vůči
+              # běžnému kolísání), ale vyřadí degenerovaný případ 0-1 náhodného požadavku.
               - name: min-requests
                 value: "2"
         - setWeight: 25
