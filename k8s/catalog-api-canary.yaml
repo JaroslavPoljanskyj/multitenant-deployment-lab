@@ -92,7 +92,13 @@ spec:
           - name: new-version
             value: "v1"
       steps:
-        - setWeight: 5
+        # Prvni krok zvysen z 5 % na 10 % (nalez 28. 12.): pri S2 (chyba zasahuje 20 % produktu)
+        # davalo 5 % vahy ocekavanou chybovost Orders presne 5%*20%=1,0 % - na same hranici
+        # prahu 1 % pro navrat, takze detekce v prvnim kroku byla fakticky nahodna (overeno
+        # empiricky: 2 ze 3 behu se spravne vratily, 1 ze 3 zustal zasekly na Inconclusive).
+        # 10 % dava ocekavanou chybovost 2,0 % - bezpecne nad sumem, stejnym zpusobem jako u
+        # S4 pri 5 % (tam je ale zasazeno vsechno, ne jen 20 % produktu, proto 5 % stacilo).
+        - setWeight: 10
         - analysis:
             templates:
               - templateName: catalog-canary-step-gate
@@ -100,7 +106,7 @@ spec:
               - name: new-version
                 value: "v1"
               # Stanoveno pilotem (2026-12-24): při ARRIVAL_RATE=2/tenant dostává nová
-              # verze na kroku 5 % typicky ~4,5 požadavku za 15s okno - 2 je bezpečně
+              # verze na kroku 10 % typicky ~9 požadavku za 15s okno - 2 je bezpečně
               # pod tímto průměrem (odolné vůči běžnému kolísání), ale vyřadí degenerovaný
               # případ 0-1 náhodného požadavku.
               - name: min-requests
