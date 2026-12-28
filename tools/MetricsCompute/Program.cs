@@ -154,9 +154,20 @@ else
         ? null
         : FindFirstTrailingWindowBelowThreshold(k6Points, from: originalRestored.Value, to: loadEnd,
             window: TimeSpan.FromSeconds(15), threshold: options.Threshold);
-    recovered = recoveryConfirmedAt is not null;
+    // osnova.md/tabulka 7: "obnoven A VYDRZEL do konce mericiho okna" - nestaci najit PRVNI
+    // okamzik pod prahem (to jen potvrzuje, ze obnoveni zacalo), je potreba i overit, ze se
+    // chybovost uz do konce okna znovu nevratila nad prah (nalez auditu 28. 12., puvodne tahle
+    // druha cast chybela).
+    var sustained = recoveryConfirmedAt is not null
+        && IsRecoverySustainedUntilEnd(k6Points, from: recoveryConfirmedAt.Value, to: loadEnd,
+            window: TimeSpan.FromSeconds(15), threshold: options.Threshold);
+    recovered = recoveryConfirmedAt is not null && sustained;
 
     Console.WriteLine($"Prvni selhani po nasazeni nove verze: {firstFaultTime:O}");
+    if (recoveryConfirmedAt is not null && !sustained)
+    {
+        Console.WriteLine($"Chybovost se docasne vratila pod prah od {recoveryConfirmedAt:O}, ale pred koncem okna znovu prekrocila 15s prah - obnoveni se nepocita jako uspesne.");
+    }
     if (!recovered)
     {
         Console.WriteLine("Uspesnost obnovy: NE (do konce okna se chybovost zatez trvale nevratila pod prah za poslednich 15 s, nebo se provoz nevratil na puvodni verzi).");
@@ -186,9 +197,9 @@ if (options.ExportDir is not null)
 if (options.SummaryCsv is not null)
 {
     var deploymentDurationSeconds = deployEnd is null ? (double?)null : (deployEnd.Value - deployStart).TotalSeconds;
-    var recoveryDurationSeconds = recoveryConfirmedAt is null || firstFaultTime is null
+    var recoveryDurationSeconds = !recovered || firstFaultTime is null
         ? (double?)null
-        : (recoveryConfirmedAt.Value - firstFaultTime.Value).TotalSeconds;
+        : (recoveryConfirmedAt!.Value - firstFaultTime.Value).TotalSeconds;
     AppendRunSummary(options.SummaryCsv, metadata, deployStart, downtimeSeconds, totalRequests, failedRequests, failureRatio,
         deploymentDurationSeconds, cpuMetric, ramMetric, options.NodeCpuCores, recovered, recoveryDurationSeconds);
 
@@ -412,6 +423,22 @@ static DateTimeOffset? FindFirstTrailingWindowBelowThreshold(List<K6RequestPoint
         if ((double)failed / trailing.Count <= threshold) return t;
     }
     return null;
+}
+
+// Overi, ze od "from" (= recoveryConfirmedAt) do "to" (= loadEnd) uz zadne dalsi trailing "window"
+// okno neprekroci "threshold" - tabulka 7/osnova.md vyzaduje, aby obnoveny provoz "vydrzel do konce
+// mericiho okna", ne jen ze v jednom okamziku byla chybovost docasne pod prahem (nalez auditu 28. 12.).
+static bool IsRecoverySustainedUntilEnd(List<K6RequestPoint> points, DateTimeOffset from, DateTimeOffset to, TimeSpan window, double threshold)
+{
+    var candidates = points.Where(p => p.Time > from && p.Time <= to).Select(p => p.Time).Distinct().OrderBy(t => t).ToList();
+    foreach (var t in candidates)
+    {
+        var trailing = points.Where(p => p.Time > t - window && p.Time <= t).ToList();
+        if (trailing.Count == 0) continue;
+        var failed = trailing.Count(p => p.Failed);
+        if ((double)failed / trailing.Count > threshold) return false;
+    }
+    return true;
 }
 
 // Steady-state cast referencniho useku: "referenceStart" je okamzik spusteni k6 procesu, tedy

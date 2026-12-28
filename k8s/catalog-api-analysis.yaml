@@ -65,6 +65,12 @@ spec:
       initialDelay: 30s
       interval: 10s
       count: 2
+      # failureLimit bez hodnoty defaultuje v Argo na 0 - jediné spatne mereni by
+      # tak krok rovnou shodilo na Failed (a vratilo nasazeni zpet), misto aby
+      # cekalo na druhe po sobe jdouci jako vsude jinde (viz osnova.md: "2 po sobe
+      # jdoucich"). failureLimit: 1 = teprve 2. spatne mereni z techto 2 (count: 2)
+      # zpusobi Failed.
+      failureLimit: 1
       successCondition: "len(result) > 0 and result[0] <= 0.01"
       failureCondition: "len(result) > 0 and result[0] > 0.01"
       provider:
