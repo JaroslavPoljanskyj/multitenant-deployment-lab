@@ -495,7 +495,7 @@ k6/confirmed-writes.ndjson
 k6/raw-metrics.json
 k6/run-metadata.json
 k6/summary.txt
-k6/pilot-runs/
+k6/pilot-runs*/
 
 # Claude Code local tooling (not part of the project)
 .claude/
