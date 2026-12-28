@@ -52,7 +52,7 @@ metadata:
 spec:
   args:
     - name: canary-hash
-    # TODO: hodnotu stanoví pilot (CLAUDE.md, tabulka 6) - placeholder níže v
+    # TODO: hodnotu stanoví pilot (viz osnova.md, parametry strategie Canary) - placeholder níže v
     # k8s/catalog-api-canary.yaml nutně dolaď před reálným měřením.
     - name: min-requests
   metrics:
@@ -85,7 +85,13 @@ spec:
       interval: 10s
       count: 2
       successCondition: "len(result) > 0 and result[0] >= {{args.min-requests}}"
-      failureCondition: "len(result) > 0 and result[0] < {{args.min-requests}}"
+      # Zaměrně "false", ne "result[0] < min-requests": nedostatek provozu neni
+      # dukaz chyby nove verze (to hlida catalog-new-version-error-rate vyse), jen
+      # chybejici informace - ma se cekat (Inconclusive -> pauza/retry), ne selhat
+      # a vratit nasazeni zpet (viz osnova.md: "pri nedostatku dat Canary ceka"). Bez
+      # failureCondition by (viz komentar vyse u prvni metriky) cokoli mimo
+      # successCondition bylo Failed - proto staly "false", ne proste vynechani.
+      failureCondition: "false"
       provider:
         prometheus:
           address: http://prometheus.default.svc.cluster.local:9090

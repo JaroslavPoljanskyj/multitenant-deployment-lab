@@ -21,6 +21,11 @@ namespace Orders.Api
             {
                 client.BaseAddress = new Uri(builder.Configuration["CatalogApi:BaseUrl"]
                     ?? throw new InvalidOperationException("CatalogApi:BaseUrl is not configured."));
+                // Bez tohohle je vychozi timeout HttpClientu 100 s - Orders by pak mohlo cekat na
+                // katalog dlouho po tom, co uz zatez (k6, timeout 2 s) vyhodnotila pozadavek jako
+                // neuspesny, a dopsat objednavku az poté (stejna trida zavodu jako u CancellationToken
+                // v Catalog.Api). 2 s odpovida k6 timeoutu (viz osnova.md).
+                client.Timeout = TimeSpan.FromSeconds(2);
             });
 
             builder.Services.AddAuthorization();

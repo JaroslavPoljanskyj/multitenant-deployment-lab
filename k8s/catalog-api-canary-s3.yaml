@@ -75,10 +75,10 @@ spec:
       trafficRouting:
         traefik:
           weightedTraefikServiceName: catalog-api-weighted
-      # S3 varianta (CLAUDE.md: "v S3 se pravidlo detekce nepoužije a Canary projde kroky
-      # se stejnými pauzami az do 100% bez vyhodnocení") - žádná prubezna safety-net analýza,
-      # mezi kroky jen cekani stejne dlouhe jako by trvala brana (30s initialDelay + 2x10s
-      # interval = 40s v catalog-api-analysis.yaml), ne skutecne vyhodnoceni chybovosti.
+      # S3 varianta (viz osnova.md: "v S3 se pravidlo detekce nepoužije a Canary projde kroky
+      # se stejnými pauzami az do 100% bez vyhodnocení") - misto nej jen cekani mezi kroky stejne dlouhe
+      # jako by trvala brana (30s initialDelay + 2x10s interval = 40s v
+      # catalog-api-analysis.yaml), ne skutecne vyhodnoceni chybovosti.
       steps:
         - setWeight: 5
         - pause: { duration: 40s }

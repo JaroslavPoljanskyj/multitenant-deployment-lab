@@ -67,7 +67,7 @@ rollout_phase() {
   kubectl get rollout catalog-api -o jsonpath='{.status.phase}' 2>/dev/null || echo ""
 }
 
-# Pravidlo se uplatnuje "od okamziku, kdy nova verze zacne obsluhovat provoz" (CLAUDE.md) -
+# Pravidlo se uplatnuje "od okamziku, kdy nova verze zacne obsluhovat provoz" (viz osnova.md) -
 # bez tohohle cekani by vypadek pri samotnem Recreate (stare pody uz dole, nove jeste
 # nahoru) mohl zpusobit, ze Orders selze na volani do katalogu a skript by to vyhodnotil
 # jako chybu nove verze jeste pred tim, nez vubec zacala neco obsluhovat.

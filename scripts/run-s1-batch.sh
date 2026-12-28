@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Noční dávkový běh S1 (muj navrh, pomocny skript - neni to jeden z povinnych
 # skriptu z prace). Projede 20 behu (5 opakovani x 4 strategie, strategie se
-# stridaji po kazdem behu dle CLAUDE.md), kazdy beh: reset prostredi -> pilotni
+# stridaji po kazdem behu dle osnova.md), kazdy beh: reset prostredi -> pilotni
 # scenar -> kontrola integrity -> zapis metrik do k6/pilot-runs/s1-summary.csv.
 #
 # Jedno selhani beh neukonci cely skript - zaloguje se a pokracuje se dalsim
@@ -59,8 +59,11 @@ for rep in $(seq 1 "$REPEATS"); do
     cp k6/summary.txt "$run_dir/summary.txt" 2>/dev/null || true
     cp k6/confirmed-writes.ndjson "$run_dir/confirmed-writes.ndjson" 2>/dev/null || true
     cp k6/run-metadata.json "$run_dir/run-metadata.json" 2>/dev/null || true
+    cp k6/raw-metrics.json "$run_dir/raw-metrics.json" 2>/dev/null || true
 
-    if ! dotnet run --project tools/IntegrityCheck -- k6/confirmed-writes.ndjson > "$run_dir/integrity.log" 2>&1; then
+    if ! dotnet run --project tools/IntegrityCheck -- k6/confirmed-writes.ndjson \
+        --run-metadata k6/run-metadata.json \
+        --summary-csv k6/pilot-runs/s1-integrity-summary.csv > "$run_dir/integrity.log" 2>&1; then
       log "VAROVANI: IntegrityCheck selhal pro beh $run_no ($strategy), viz $run_dir/integrity.log"
     fi
 
@@ -68,6 +71,8 @@ for rep in $(seq 1 "$REPEATS"); do
         --run-metadata k6/run-metadata.json \
         --k6-raw k6/raw-metrics.json \
         --original-version v1 \
+        --node-cpu-cores 2 \
+        --export-dir "k6/pilot-runs/s1-${strategy}-${rep}-timeline" \
         --summary-csv k6/pilot-runs/s1-summary.csv > "$run_dir/metrics.log" 2>&1; then
       log "CHYBA: MetricsCompute selhal pro beh $run_no ($strategy), viz $run_dir/metrics.log"
     else

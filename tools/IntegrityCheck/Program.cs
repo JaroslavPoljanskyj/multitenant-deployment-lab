@@ -37,7 +37,7 @@ for (var i = 1; i < args.Length; i++)
     {
         case "--run-metadata": runMetadataPath = args[++i]; break;
         case "--summary-csv": summaryCsvPath = args[++i]; break;
-        // S3 prejmenovava sloupec Price -> UnitPrice (viz CLAUDE.md); bez tohohle by SELECT
+        // S3 prejmenovava sloupec Price -> UnitPrice (viz osnova.md); bez tohohle by SELECT
         // proti Products po migraci spadl na "column Price does not exist".
         case "--catalog-price-column": catalogPriceColumn = args[++i]; break;
     }

@@ -13,7 +13,7 @@ MANIFEST_OVERRIDE=""
 usage() {
   echo "Použití: $0 --strategy recreate|rolling|bluegreen|canary --image <image:tag> --app-version <hodnota> [--migrate-cmd \"<prikaz>\"] [--manifest-override <cesta>]" >&2
   echo "  --migrate-cmd: jen pro S3 - prikaz pro schema migraci, spusti se presne v okamziku, ktery scenar vyzaduje" >&2
-  echo "  (Recreate: mezi zastavenim stare verze a spustenim nove; ostatni: hned po zahajeni nasazeni)." >&2
+  echo "  (Recreate: mezi zastavenim stare verze a spustenim nove; ostatni: bezprostredne pred zahajenim nasazeni)." >&2
   echo "  --manifest-override: pouzit jiny manifest nez vychozi pro danou strategii (napr. S3 Canary bez analyzy)." >&2
   exit 1
 }
@@ -51,6 +51,11 @@ if [[ "$STRATEGY" == "recreate" ]]; then
   fi
 fi
 
+if [[ "$STRATEGY" != "recreate" && -n "$MIGRATE_CMD" ]]; then
+  echo "== ${STRATEGY} (S3): migrace schematu bezprostredne pred zahajenim nasazeni =="
+  eval "$MIGRATE_CMD"
+fi
+
 echo "== Nasazuji image=$IMAGE, APP_VERSION=$APP_VERSION (strategie: $STRATEGY) =="
 IMAGE_SED="s#multitenant-deployment-lab-catalog-api:latest#$IMAGE#"
 VERSION_SED='s#value: "v1"#value: "'"$APP_VERSION"'"#'
@@ -67,11 +72,6 @@ if [[ "$STRATEGY" == "bluegreen" ]]; then
   sed "$IMAGE_SED; $VERSION_SED; s|__TENANT1_SMOKE_TEST_TOKEN__|$TENANT1_SMOKE_TEST_TOKEN|g" "$MANIFEST" | kubectl apply -f -
 else
   sed "$IMAGE_SED; $VERSION_SED" "$MANIFEST" | kubectl apply -f -
-fi
-
-if [[ "$STRATEGY" != "recreate" && -n "$MIGRATE_CMD" ]]; then
-  echo "== ${STRATEGY} (S3): migrace schematu hned po zahajeni nasazeni =="
-  eval "$MIGRATE_CMD"
 fi
 
 if [[ "$STRATEGY" == "canary" ]]; then

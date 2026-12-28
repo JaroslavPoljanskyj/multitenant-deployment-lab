@@ -96,6 +96,7 @@ spec:
       activeService: catalog-api-stable
       previewService: catalog-api-canary
       autoPromotionEnabled: true
+      scaleDownDelaySeconds: 300
       prePromotionAnalysis:
         templates:
           - templateName: catalog-preview-smoke-test

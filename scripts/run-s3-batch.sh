@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Davkovy beh S3 (muj navrh, pomocny skript - neni to jeden z povinnych skriptu
 # z prace). Projede 12 behu (3 opakovani x 4 strategie, strategie se stridaji po
-# kazdem behu dle CLAUDE.md), kazdy beh: reset prostredi -> migrace schematu ve
+# kazdem behu dle osnova.md), kazdy beh: reset prostredi -> migrace schematu ve
 # spravnem okamziku pro danou strategii (--migrate-cmd) -> pilotni scenar bez
 # pravidla detekce (--skip-detection, v S3 se nepouziva) -> IntegrityCheck s
 # --catalog-price-column UnitPrice -> MetricsCompute (vcetne --export-dir pro
@@ -32,7 +32,7 @@ REFERENCE_WAIT=30
 # a slozky k6/pilot-runs/s3-<strategie>-1-timeline. Zacina se proto od rep=2, aby
 # se nepsalo pres existujici "-1-" slozky (presne ta chyba kolize nazvu z 24.12.,
 # viz osnova "Souběh při zpětném doplňování dat").
-REP_START=2
+REP_START=1
 REP_END=3
 STRATEGIES=(recreate rolling bluegreen canary)
 
@@ -42,7 +42,7 @@ LOG="$OUT_DIR/batch.log"
 
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$LOG"; }
 
-log "== Start davky: opakovani ${REP_START}-${REP_END} x ${#STRATEGIES[@]} strategie = $(( (REP_END - REP_START + 1) * ${#STRATEGIES[@]})) behu (rep=1 uz hotovo drive) =="
+log "== Start davky: opakovani ${REP_START}-${REP_END} x ${#STRATEGIES[@]} strategie = $(( (REP_END - REP_START + 1) * ${#STRATEGIES[@]})) behu =="
 
 run_no=0
 for rep in $(seq "$REP_START" "$REP_END"); do
@@ -71,6 +71,7 @@ for rep in $(seq "$REP_START" "$REP_END"); do
     cp k6/summary.txt "$run_dir/summary.txt" 2>/dev/null || true
     cp k6/confirmed-writes.ndjson "$run_dir/confirmed-writes.ndjson" 2>/dev/null || true
     cp k6/run-metadata.json "$run_dir/run-metadata.json" 2>/dev/null || true
+    cp k6/raw-metrics.json "$run_dir/raw-metrics.json" 2>/dev/null || true
 
     if ! dotnet run --project tools/IntegrityCheck -- k6/confirmed-writes.ndjson \
         --run-metadata k6/run-metadata.json --catalog-price-column UnitPrice \
@@ -81,7 +82,7 @@ for rep in $(seq "$REP_START" "$REP_END"); do
     if ! dotnet run --project tools/MetricsCompute -- \
         --run-metadata k6/run-metadata.json \
         --k6-raw k6/raw-metrics.json \
-        --node-cpu-cores 4 \
+        --node-cpu-cores 2 \
         --export-dir "k6/pilot-runs/s3-${strategy}-${rep}-timeline" \
         --summary-csv k6/pilot-runs/s3-summary.csv > "$run_dir/metrics.log" 2>&1; then
       log "CHYBA: MetricsCompute selhal pro beh $run_no ($strategy), viz $run_dir/metrics.log"

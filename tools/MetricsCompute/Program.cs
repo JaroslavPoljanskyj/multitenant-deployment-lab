@@ -43,19 +43,30 @@ if (k6Points.Count == 0)
     Console.Error.WriteLine("Varovani: v k6 raw-metrics.json nejsou zadne body s tagem 'op' v danem okne (jen setup()?).");
 }
 
-var totalRequests = k6Points.Count;
-var failedRequests = k6Points.Count(p => p.Failed);
-var failureRatio = totalRequests == 0 ? (double?)null : (double)failedRequests / totalRequests;
-
-var secondsBySecond = k6Points
-    .GroupBy(p => new DateTimeOffset(p.Time.UtcDateTime.Date, TimeSpan.Zero).AddSeconds(Math.Floor((p.Time - new DateTimeOffset(p.Time.UtcDateTime.Date, TimeSpan.Zero)).TotalSeconds)))
-    .ToList();
-var downtimeSeconds = secondsBySecond.Count(g => g.All(p => p.Failed));
+var (totalRequests, failedRequests, failureRatio, downtimeSeconds, secondsWithData) = ComputeAvailability(k6Points);
 
 Console.WriteLine("== Z k6 (pohled zateze) ==");
 Console.WriteLine($"Pozadavku v okne: {totalRequests}, neuspesnych: {failedRequests}" +
     (failureRatio is null ? "" : $" ({failureRatio:P2})"));
-Console.WriteLine($"Downtime (sekund bez jediného úspěšného požadavku): {downtimeSeconds} z {secondsBySecond.Count} sekund s daty");
+Console.WriteLine($"Downtime (sekund bez jediného úspěšného požadavku): {downtimeSeconds} z {secondsWithData} sekund s daty");
+
+// --- rozpad dostupnosti po tenantech (viz osnova.md: "pozadavky za 3 tenanty... vyhodnoceni i po
+// tenantech") - jen metriky cistě z pohledu k6 (klienta); CPU/RAM a doba obnovy se tenantum
+// nedaji smysluplne priradit (sdilena infrastruktura / stav sluzby, ne tenanta).
+var perTenant = k6Points
+    .GroupBy(p => p.TenantId ?? "")
+    .Where(g => g.Key != "")
+    .Select(g => (TenantId: g.Key, Availability: ComputeAvailability(g.ToList())))
+    .OrderBy(t => t.TenantId)
+    .ToList();
+
+Console.WriteLine();
+Console.WriteLine("== Z k6 po tenantech ==");
+foreach (var (tenantId, (tTotal, tFailed, tRatio, tDowntime, tSecondsWithData)) in perTenant)
+{
+    Console.WriteLine($"Tenant {tenantId}: pozadavku {tTotal}, neuspesnych {tFailed}" +
+        (tRatio is null ? "" : $" ({tRatio:P2})") + $", downtime {tDowntime} z {tSecondsWithData} s");
+}
 Console.WriteLine();
 
 // --- Prometheus ---
@@ -93,8 +104,11 @@ else
 Console.WriteLine();
 
 Console.WriteLine("== Naroky na prostredky (soucet pres catalog-api + orders-api pody) ==");
+// [15s], ne [1m] - minutove okno rozmazavalo kratke spicky CPU pres celou minutu a spicku
+// podhodnocovalo (nalez auditu 28. 12.); 15s odpovida scrape intervalu Promethea (5s, tedy 3
+// vzorky) a stejnemu oknu, co uz projekt pouziva jinde (pravidlo detekce, referencni usek).
 var cpuSeries = await QueryRangeAsync(http,
-    "sum(rate(process_cpu_seconds_total{app=~\"catalog-api|orders-api\"}[1m]))",
+    "sum(rate(process_cpu_seconds_total{app=~\"catalog-api|orders-api\"}[15s]))",
     referenceStart, loadEnd, "5s");
 var ramSeries = await QueryRangeAsync(http,
     "sum(system_runtime_dotnet_process_memory_working_set{app=~\"catalog-api|orders-api\"})",
@@ -108,10 +122,11 @@ Console.WriteLine();
 
 // --- Doba obnovy / uspesnost obnovy ---
 // Pozor: dolni mez hledani prvniho selhani NENI "deployEnd" (plne prevzeti provozu), ale uz prvni
-// okamzik, kdy nova verze zacala obsluhovat JAKYKOLI provoz (CLAUDE.md: "od okamziku, kdy nova verze
-// zacne obsluhovat provoz"). U Recreate muze byt rozdil v radu jednotek sekund - nova verze zacne
-// dostavat provoz drive, nez stara verze definitivne zmizi z Promethea (rekonstrukce vzorku ma
-// zpozdeni o 1 vzorek), a prave prvni selhani po jejim nabehnuti muze spadnout do tohohle useku.
+// okamzik, kdy nova verze zacala obsluhovat JAKYKOLI provoz (viz osnova.md: "od okamziku, kdy nova
+// verze zacne obsluhovat provoz"). U Recreate muze byt rozdil v radu jednotek sekund - nova verze
+// zacne dostavat provoz drive, nez stara verze definitivne zmizi
+// z Promethea (rekonstrukce vzorku ma zpozdeni o 1 vzorek), a prave prvni selhani po jejim
+// nabehnuti muze spadnout do tohohle useku.
 Console.WriteLine("== Doba obnovy ==");
 var newVersionFirstTraffic = FindFirstTrafficTime(trafficByVersion, metadata.AppVersion, afterOrAt: deployStart,
     gridStart: trafficQueryStart, gridEnd: loadEnd, gridStep: trafficStep);
@@ -120,6 +135,7 @@ var firstFaultTime = newVersionFirstTraffic is null
     : k6Points.Where(p => p.Failed && p.Time >= newVersionFirstTraffic.Value).Select(p => p.Time).Cast<DateTimeOffset?>().FirstOrDefault();
 
 DateTimeOffset? originalRestored = null;
+DateTimeOffset? recoveryConfirmedAt = null;
 var recovered = false;
 
 if (firstFaultTime is null)
@@ -128,19 +144,28 @@ if (firstFaultTime is null)
 }
 else
 {
+    // originalRestored je jen NEJDRIVEJSI mozny kandidat (prvni okamzik, kdy VESKERY provoz
+    // uz obsluhuje puvodni verze) - podminka "a" z osnova.md. Samotne obnoveni ale vyzaduje
+    // i podminku "b" (chybovost za poslednich 15 s <= prah) - ta muze byt splnena az pozdeji,
+    // pokud tesne po prevzeti jeste dobihaji chyby z predchoziho stavu.
     originalRestored = FindFullTakeoverTime(trafficByVersion, options.OriginalVersion, afterOrAt: firstFaultTime.Value,
         gridStart: trafficQueryStart, gridEnd: loadEnd, gridStep: trafficStep);
-    recovered = originalRestored is not null && IsFailureRateSustainedBelowThreshold(k6Points, originalRestored.Value, loadEnd, options.Threshold);
+    recoveryConfirmedAt = originalRestored is null
+        ? null
+        : FindFirstTrailingWindowBelowThreshold(k6Points, from: originalRestored.Value, to: loadEnd,
+            window: TimeSpan.FromSeconds(15), threshold: options.Threshold);
+    recovered = recoveryConfirmedAt is not null;
 
     Console.WriteLine($"Prvni selhani po nasazeni nove verze: {firstFaultTime:O}");
     if (!recovered)
     {
-        Console.WriteLine("Uspesnost obnovy: NE (do konce okna se chybovost zatez trvale nevratila pod prah, nebo se provoz nevratil na puvodni verzi).");
+        Console.WriteLine("Uspesnost obnovy: NE (do konce okna se chybovost zatez trvale nevratila pod prah za poslednich 15 s, nebo se provoz nevratil na puvodni verzi).");
     }
     else
     {
         Console.WriteLine($"Puvodni verze prevzala provoz zpet od: {originalRestored:O}");
-        Console.WriteLine($"Doba obnovy: {(originalRestored!.Value - firstFaultTime.Value).TotalSeconds:F1} s");
+        Console.WriteLine($"Obnoveni potvrzeno (chybovost za poslednich 15 s <= {options.Threshold:P0}) od: {recoveryConfirmedAt:O}");
+        Console.WriteLine($"Doba obnovy: {(recoveryConfirmedAt!.Value - firstFaultTime.Value).TotalSeconds:F1} s");
         Console.WriteLine("Uspesnost obnovy: ANO");
     }
 }
@@ -153,7 +178,7 @@ if (options.ExportDir is not null)
     ExportTimeline(options.ExportDir, referenceStart, loadEnd, trafficStep, trafficByVersion, cpuSeries, ramSeries, k6Points,
         options.OriginalVersion, metadata.AppVersion);
     ExportSummary(options.ExportDir, metadata, options, referenceStart, deployStart, loadEnd, deployEnd,
-        newVersionFirstTraffic, firstFaultTime, originalRestored, recovered, totalRequests, failedRequests, failureRatio, downtimeSeconds);
+        newVersionFirstTraffic, firstFaultTime, originalRestored, recoveryConfirmedAt, recovered, totalRequests, failedRequests, failureRatio, downtimeSeconds);
     Console.WriteLine();
     Console.WriteLine($"Casova rada a shrnuti pro graf zapsany do: {options.ExportDir}");
 }
@@ -161,8 +186,19 @@ if (options.ExportDir is not null)
 if (options.SummaryCsv is not null)
 {
     var deploymentDurationSeconds = deployEnd is null ? (double?)null : (deployEnd.Value - deployStart).TotalSeconds;
+    var recoveryDurationSeconds = recoveryConfirmedAt is null || firstFaultTime is null
+        ? (double?)null
+        : (recoveryConfirmedAt.Value - firstFaultTime.Value).TotalSeconds;
     AppendRunSummary(options.SummaryCsv, metadata, deployStart, downtimeSeconds, totalRequests, failedRequests, failureRatio,
-        deploymentDurationSeconds, cpuMetric, ramMetric);
+        deploymentDurationSeconds, cpuMetric, ramMetric, options.NodeCpuCores, recovered, recoveryDurationSeconds);
+
+    var tenantSummaryPath = Path.Combine(
+        Path.GetDirectoryName(Path.GetFullPath(options.SummaryCsv))!,
+        Path.GetFileNameWithoutExtension(options.SummaryCsv) + "-tenant" + Path.GetExtension(options.SummaryCsv));
+    foreach (var (tenantId, availability) in perTenant)
+    {
+        AppendTenantRunSummary(tenantSummaryPath, metadata, deployStart, tenantId, availability);
+    }
 }
 
 return 0;
@@ -206,22 +242,68 @@ static Options? ParseArgs(string[] args)
     return new Options(runMetadata, k6Raw, prometheusUrl, originalVersion, threshold, nodeCpuCores, exportDir, summaryCsv, deploymentCompleteAt);
 }
 
+// osnova.md/prace: "pozadavek patri do okna podle okamziku zahajeni" - k6 ale u http_req_failed
+// zaznamenava "time" jako okamzik DOKONCENI pozadavku (v tu chvili se teprve pozna, jestli uspel).
+// Okamzik zahajeni se dopocita jako (cas dokonceni - trvani z http_req_duration), ktere k6 pro
+// stejny pozadavek zaznamenava se stejnym tenant+op+time (overeno na realnych datech - 100% shoda).
+// Bez tohohle muze pozadavek, co se kvuli zvysene latenci (napr. behem vypadku Recreate) dokonci
+// az TESNE PO konci okna, ze souctu zcela vypadnout, i kdyz zacal jeste v okne (nalez auditu 28. 12.,
+// 2 ze 72 behu mely presne o 2 pozadavky min nez vlastni soucet k6).
 static IEnumerable<K6RequestPoint> ReadK6RequestPoints(string path)
 {
+    var durationByKey = new Dictionary<(string? Tenant, string Op, string Time), double>();
+    var failedEntries = new List<(string? Tenant, string Op, string Time, DateTimeOffset CompletedAt, bool Failed)>();
+
     foreach (var line in File.ReadLines(path))
     {
         if (string.IsNullOrWhiteSpace(line) || line[0] != '{') continue;
 
         using var doc = JsonDocument.Parse(line);
         var root = doc.RootElement;
-        if (!root.TryGetProperty("metric", out var metricProp) || metricProp.GetString() != "http_req_failed") continue;
+        if (!root.TryGetProperty("metric", out var metricProp)) continue;
+        var metric = metricProp.GetString();
+        if (metric != "http_req_failed" && metric != "http_req_duration") continue;
         if (!root.TryGetProperty("data", out var data)) continue;
-        if (!data.TryGetProperty("tags", out var tags) || !tags.TryGetProperty("op", out _)) continue; // vynechat setup()
+        if (!data.TryGetProperty("tags", out var tags) || !tags.TryGetProperty("op", out var opProp)) continue; // vynechat setup()
 
-        var time = DateTimeOffset.Parse(data.GetProperty("time").GetString()!, CultureInfo.InvariantCulture);
-        var failed = data.GetProperty("value").GetDouble() >= 0.5;
-        yield return new K6RequestPoint(time, failed);
+        var timeText = data.GetProperty("time").GetString()!;
+        var tenantId = tags.TryGetProperty("tenant", out var tenantProp) ? tenantProp.GetString() : null;
+        var key = (tenantId, opProp.GetString()!, timeText);
+
+        if (metric == "http_req_duration")
+        {
+            durationByKey[key] = data.GetProperty("value").GetDouble();
+        }
+        else
+        {
+            var completedAt = DateTimeOffset.Parse(timeText, CultureInfo.InvariantCulture);
+            var failed = data.GetProperty("value").GetDouble() >= 0.5;
+            failedEntries.Add((tenantId, key.Item2, timeText, completedAt, failed));
+        }
     }
+
+    foreach (var entry in failedEntries)
+    {
+        var key = (entry.Tenant, entry.Op, entry.Time);
+        var startedAt = durationByKey.TryGetValue(key, out var durationMs)
+            ? entry.CompletedAt - TimeSpan.FromMilliseconds(durationMs)
+            : entry.CompletedAt; // zaznam bez parujici http_req_duration (nemelo by nastat) - radeji dokoncovaci cas nez nic
+        yield return new K6RequestPoint(startedAt, entry.Failed, entry.Tenant);
+    }
+}
+
+static (int Total, int Failed, double? Ratio, int DowntimeSeconds, int SecondsWithData) ComputeAvailability(List<K6RequestPoint> points)
+{
+    var total = points.Count;
+    var failed = points.Count(p => p.Failed);
+    var ratio = total == 0 ? (double?)null : (double)failed / total;
+
+    var secondsBySecond = points
+        .GroupBy(p => new DateTimeOffset(p.Time.UtcDateTime.Date, TimeSpan.Zero).AddSeconds(Math.Floor((p.Time - new DateTimeOffset(p.Time.UtcDateTime.Date, TimeSpan.Zero)).TotalSeconds)))
+        .ToList();
+    var downtimeSeconds = secondsBySecond.Count(g => g.All(p => p.Failed));
+
+    return (total, failed, ratio, downtimeSeconds, secondsBySecond.Count);
 }
 
 static async Task<List<PromSeries>> QueryRangeAsync(HttpClient http, string query, DateTimeOffset start, DateTimeOffset end, string step)
@@ -296,7 +378,7 @@ static DateTimeOffset? FindFullTakeoverTime(List<PromSeries> trafficByVersion, s
 
 // Najde PRVNI okamzik od "afterOrAt", kdy ma "version" JAKYKOLI nenulovy provoz - na rozdil od
 // FindFullTakeoverTime nevyzaduje, aby ostatni verze uz byly pryc. Pouziva se pro dolni mez "prvniho
-// selhani kvuli nove verzi" (CLAUDE.md: "od okamziku, kdy nova verze zacne obsluhovat provoz").
+// selhani kvuli nove verzi" (viz osnova.md: "od okamziku, kdy nova verze zacne obsluhovat provoz").
 static DateTimeOffset? FindFirstTrafficTime(List<PromSeries> trafficByVersion, string version, DateTimeOffset afterOrAt,
     DateTimeOffset gridStart, DateTimeOffset gridEnd, TimeSpan gridStep)
 {
@@ -314,19 +396,37 @@ static DateTimeOffset? FindFirstTrafficTime(List<PromSeries> trafficByVersion, s
     return null;
 }
 
-static bool IsFailureRateSustainedBelowThreshold(List<K6RequestPoint> points, DateTimeOffset from, DateTimeOffset to, double threshold)
+// Najde PRVNI okamzik T (kandidati = casy jednotlivych pozadavku k6 >= "from", presnejsi nez
+// mrizka Promethea), kdy chybovost pozadavku zateze za POSLEDNICH "window" (trailing, konci
+// presne v T) je <= threshold. Tohle je presne pravidlo z osnova.md ("chybovost pozadavku
+// zateze za poslednich 15 s je <= 1 %") - NE prumer chybovosti za cely zbytek okna az do konce
+// (puvodni, chybna verze teto funkce, nalez auditu 28. 12. - viz osnova.md).
+static DateTimeOffset? FindFirstTrailingWindowBelowThreshold(List<K6RequestPoint> points, DateTimeOffset from, DateTimeOffset to, TimeSpan window, double threshold)
 {
-    var window = points.Where(p => p.Time >= from && p.Time <= to).ToList();
-    if (window.Count == 0) return false;
-    var failed = window.Count(p => p.Failed);
-    return (double)failed / window.Count <= threshold;
+    var candidates = points.Where(p => p.Time >= from && p.Time <= to).Select(p => p.Time).Distinct().OrderBy(t => t).ToList();
+    foreach (var t in candidates)
+    {
+        var trailing = points.Where(p => p.Time > t - window && p.Time <= t).ToList();
+        if (trailing.Count == 0) continue;
+        var failed = trailing.Count(p => p.Failed);
+        if ((double)failed / trailing.Count <= threshold) return t;
+    }
+    return null;
 }
 
+// Steady-state cast referencniho useku: "referenceStart" je okamzik spusteni k6 procesu, tedy
+// JESTE PRED jeho setup() (k6/load-test.js - vytvoreni testovacich produktu pro tenanty), ne
+// okamzik, kdy zacne ustalena zatez. Prvnich ~15-20 s referencniho useku tak muze mit nulovy nebo
+// jen nabihajici provoz (overeno na datech), coz umele snizuje referencni prumer CPU/RAM. Misto
+// celych "referenceStart..deployStart" se proto bere jen poslednich 15 s pred "deployStart", kdy je
+// provoz uz prokazatelne ustaleny (stejne okno jako jinde v projektu - trailing 15 s).
 static (double? ReferenceAvg, double? DeploymentMax) ReportResourceMetric(List<PromSeries> series, DateTimeOffset referenceStart, DateTimeOffset deployStart, DateTimeOffset loadEnd,
     string name, string unit, Func<double, string> format)
 {
+    var steadyReferenceWindow = TimeSpan.FromSeconds(15);
     var allPoints = series.SelectMany(s => s.Values).OrderBy(v => v.Time).ToList();
-    var referenceValues = allPoints.Where(v => v.Time >= referenceStart && v.Time < deployStart).Select(v => v.Value).ToList();
+    var steadyReferenceStart = deployStart - steadyReferenceWindow;
+    var referenceValues = allPoints.Where(v => v.Time >= steadyReferenceStart && v.Time < deployStart).Select(v => v.Value).ToList();
     var deploymentValues = allPoints.Where(v => v.Time >= deployStart && v.Time <= loadEnd).Select(v => v.Value).ToList();
 
     if (referenceValues.Count == 0 || deploymentValues.Count == 0)
@@ -388,7 +488,8 @@ static void ExportTimeline(string dir, DateTimeOffset gridStart, DateTimeOffset 
 // cisla jako JSON - plot-run-timeline.py z toho kresli svisle znacky a popisky do grafu.
 static void ExportSummary(string dir, RunMetadata metadata, Options options,
     DateTimeOffset referenceStart, DateTimeOffset deployStart, DateTimeOffset loadEnd, DateTimeOffset? deployEnd,
-    DateTimeOffset? newVersionFirstTraffic, DateTimeOffset? firstFaultTime, DateTimeOffset? originalRestored, bool recovered,
+    DateTimeOffset? newVersionFirstTraffic, DateTimeOffset? firstFaultTime, DateTimeOffset? originalRestored,
+    DateTimeOffset? recoveryConfirmedAt, bool recovered,
     int totalRequests, int failedRequests, double? failureRatio, int downtimeSeconds)
 {
     Directory.CreateDirectory(dir);
@@ -404,6 +505,7 @@ static void ExportSummary(string dir, RunMetadata metadata, Options options,
         deployEnd,
         firstFaultTime,
         originalRestored,
+        recoveryConfirmedAt,
         recovered,
         totalRequests,
         failedRequests,
@@ -421,7 +523,8 @@ static void ExportSummary(string dir, RunMetadata metadata, Options options,
 // a az na konci se teckа nahradi carkou, aby se nepletly desetinne a tisicove oddelovace.
 static void AppendRunSummary(string path, RunMetadata metadata, DateTimeOffset deployStart,
     int downtimeSeconds, int totalRequests, int failedRequests, double? failureRatio, double? deploymentDurationSeconds,
-    (double? ReferenceAvg, double? DeploymentMax) cpuMetric, (double? ReferenceAvg, double? DeploymentMax) ramMetric)
+    (double? ReferenceAvg, double? DeploymentMax) cpuMetric, (double? ReferenceAvg, double? DeploymentMax) ramMetric,
+    double? nodeCpuCores, bool recovered, double? recoveryDurationSeconds)
 {
     static string Num(double? v, string format) => v is null ? "" : v.Value.ToString(format, CultureInfo.InvariantCulture).Replace('.', ',');
 
@@ -429,8 +532,11 @@ static void AppendRunSummary(string path, RunMetadata metadata, DateTimeOffset d
     var strategy = metadata.Strategy;
     var deployStartText = deployStart.ToString("O", CultureInfo.InvariantCulture);
 
+    // osnova.md/tabulka 7: naroky na CPU se vykazuji jako % kapacity uzlu, ne surova jadra -
+    // cpu_*_cores se necha jako surova data pro kontrolu, ale *_pct je ta hodnota, co jde do prace.
     const string header = "scenario;strategy;run_id;deploy_start;downtime_s;requests_total;requests_failed;failure_ratio;" +
-        "deployment_duration_s;cpu_ref_avg_cores;cpu_max_cores;cpu_diff_cores;ram_ref_avg_mb;ram_max_mb;ram_diff_mb";
+        "deployment_duration_s;cpu_ref_avg_cores;cpu_max_cores;cpu_diff_cores;cpu_ref_avg_pct;cpu_max_pct;cpu_diff_pct;" +
+        "ram_ref_avg_mb;ram_max_mb;ram_diff_mb;recovered;recovery_duration_s";
 
     var existingLines = File.Exists(path) ? File.ReadAllLines(path) : [];
     var dataLines = existingLines.Length > 0 ? existingLines[1..] : existingLines;
@@ -451,6 +557,10 @@ static void AppendRunSummary(string path, RunMetadata metadata, DateTimeOffset d
     var cpuMax = cpuMetric.DeploymentMax;
     var cpuDiff = cpuRefAvg is not null && cpuMax is not null ? cpuMax - cpuRefAvg : (double?)null;
 
+    var cpuRefAvgPct = cpuRefAvg is not null && nodeCpuCores is not null ? cpuRefAvg / nodeCpuCores * 100 : (double?)null;
+    var cpuMaxPct = cpuMax is not null && nodeCpuCores is not null ? cpuMax / nodeCpuCores * 100 : (double?)null;
+    var cpuDiffPct = cpuDiff is not null && nodeCpuCores is not null ? cpuDiff / nodeCpuCores * 100 : (double?)null;
+
     var ramRefAvgMb = ramMetric.ReferenceAvg is null ? (double?)null : ramMetric.ReferenceAvg / 1024 / 1024;
     var ramMaxMb = ramMetric.DeploymentMax is null ? (double?)null : ramMetric.DeploymentMax / 1024 / 1024;
     var ramDiffMb = ramRefAvgMb is not null && ramMaxMb is not null ? ramMaxMb - ramRefAvgMb : (double?)null;
@@ -459,7 +569,9 @@ static void AppendRunSummary(string path, RunMetadata metadata, DateTimeOffset d
         scenario, strategy, runId, deployStartText,
         downtimeSeconds, totalRequests, failedRequests, Num(failureRatio, "F4"),
         Num(deploymentDurationSeconds, "F1"), Num(cpuRefAvg, "F3"), Num(cpuMax, "F3"), Num(cpuDiff, "F3"),
-        Num(ramRefAvgMb, "F1"), Num(ramMaxMb, "F1"), Num(ramDiffMb, "F1"));
+        Num(cpuRefAvgPct, "F1"), Num(cpuMaxPct, "F1"), Num(cpuDiffPct, "F1"),
+        Num(ramRefAvgMb, "F1"), Num(ramMaxMb, "F1"), Num(ramDiffMb, "F1"),
+        recovered, Num(recoveryDurationSeconds, "F1"));
 
     var isNewFile = existingLines.Length == 0;
     using var writer = new StreamWriter(path, append: true);
@@ -469,7 +581,45 @@ static void AppendRunSummary(string path, RunMetadata metadata, DateTimeOffset d
     Console.WriteLine($"Pripsan radek do {path} (scenario={scenario}, strategy={strategy}, run_id={runId}).");
 }
 
+// Rozpad dostupnosti (pohled k6) po tenantech - doplnek k AppendRunSummary, ne nahrada (CPU/RAM
+// a doba obnovy se tenantum smysluplne neprirazuji, viz komentar u vypoctu perTenant vyse).
+static void AppendTenantRunSummary(string path, RunMetadata metadata, DateTimeOffset deployStart, string tenantId,
+    (int Total, int Failed, double? Ratio, int DowntimeSeconds, int SecondsWithData) availability)
+{
+    static string Num(double? v, string format) => v is null ? "" : v.Value.ToString(format, CultureInfo.InvariantCulture).Replace('.', ',');
+
+    var scenario = metadata.Image.Contains(':') ? metadata.Image.Split(':')[^1].ToUpperInvariant() : metadata.Image.ToUpperInvariant();
+    var strategy = metadata.Strategy;
+    var deployStartText = deployStart.ToString("O", CultureInfo.InvariantCulture);
+
+    const string header = "scenario;strategy;run_id;deploy_start;tenant_id;downtime_s;requests_total;requests_failed;failure_ratio";
+
+    var existingLines = File.Exists(path) ? File.ReadAllLines(path) : [];
+    var dataLines = existingLines.Length > 0 ? existingLines[1..] : existingLines;
+
+    foreach (var line in dataLines)
+    {
+        var cols = line.Split(';');
+        if (cols.Length > 4 && cols[0] == scenario && cols[1] == strategy && cols[3] == deployStartText && cols[4] == tenantId)
+        {
+            Console.WriteLine($"Radek pro {scenario}/{strategy}/{deployStartText}/{tenantId} uz v {path} existuje, preskakuji zapis.");
+            return;
+        }
+    }
+
+    var runId = dataLines.Count(line => line.Split(';') is { Length: > 4 } cols && cols[0] == scenario && cols[1] == strategy && cols[4] == tenantId) + 1;
+
+    var row = string.Join(';',
+        scenario, strategy, runId, deployStartText, tenantId,
+        availability.DowntimeSeconds, availability.Total, availability.Failed, Num(availability.Ratio, "F4"));
+
+    var isNewFile = existingLines.Length == 0;
+    using var writer = new StreamWriter(path, append: true);
+    if (isNewFile) writer.WriteLine(header);
+    writer.WriteLine(row);
+}
+
 record Options(string RunMetadataPath, string K6RawPath, string PrometheusUrl, string OriginalVersion, double Threshold, double? NodeCpuCores, string? ExportDir, string? SummaryCsv, DateTimeOffset? DeploymentCompleteAt);
 record RunMetadata(string Strategy, string Image, string AppVersion, string ReferenceStart, string DeployStart, string LoadEnd, string? DeploymentCompleteAt = null);
-record K6RequestPoint(DateTimeOffset Time, bool Failed);
+record K6RequestPoint(DateTimeOffset Time, bool Failed, string? TenantId);
 record PromSeries(Dictionary<string, string> Labels, List<(DateTimeOffset Time, double Value)> Values);

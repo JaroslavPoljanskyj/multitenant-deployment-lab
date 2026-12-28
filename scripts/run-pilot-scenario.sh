@@ -24,7 +24,7 @@ MANIFEST_OVERRIDE=""
 
 usage() {
   echo "Pouziti: $0 --strategy recreate|rolling|bluegreen|canary --image <image:tag> --app-version <hodnota> [--load-duration 150s] [--reference-wait 30] [--migrate-cmd \"<prikaz>\"] [--skip-detection] [--manifest-override <cesta>]" >&2
-  echo "  --migrate-cmd / --skip-detection / --manifest-override: jen pro S3 (viz CLAUDE.md)." >&2
+  echo "  --migrate-cmd / --skip-detection / --manifest-override: jen pro S3 (viz osnova.md)." >&2
   exit 1
 }
 
