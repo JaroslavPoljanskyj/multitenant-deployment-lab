@@ -69,12 +69,16 @@ foreach (var (tenantId, (tTotal, tFailed, tRatio, tDowntime, tSecondsWithData)) 
 }
 Console.WriteLine();
 
-// --- Prometheus ---
-using var http = new HttpClient { BaseAddress = new Uri(options.PrometheusUrl) };
+// --- Prometheus (nebo, s --traffic-timeline, uz drive exportovany timeline.csv stejneho behu -
+// pro zpetny prepocet historickych behu, u kterych uz VM/Prometheus nejsou dostupne; sloupce
+// maji presne stejny format, jaky zapisuje ExportTimeline nize). ---
+using var http = options.TrafficTimelinePath is null ? new HttpClient { BaseAddress = new Uri(options.PrometheusUrl) } : null;
 
 var trafficQueryStart = referenceStart;
 var trafficStep = TimeSpan.FromSeconds(5);
-var trafficByVersion = await QueryRangeAsync(http,
+(List<PromSeries> TrafficByVersion, List<PromSeries> Cpu, List<PromSeries> Ram)? timelineFromCsv = options.TrafficTimelinePath is null
+    ? null : ReadTimelineCsv(options.TrafficTimelinePath, options.OriginalVersion, metadata.AppVersion);
+var trafficByVersion = timelineFromCsv?.TrafficByVersion ?? await QueryRangeAsync(http!,
     "sum(rate(http_requests_total{app=\"catalog-api\"}[10s])) by (version)",
     trafficQueryStart, loadEnd, "5s");
 
@@ -108,10 +112,10 @@ Console.WriteLine("== Naroky na prostredky (soucet pres catalog-api + orders-api
 // podhodnocovalo (nalez auditu 28. 12.); 15s odpovida scrape intervalu Promethea (5s, tedy 3
 // vzorky) - staci na stabilni odhad CPU spicky, nezavisle na oknu pravidla detekce (30s -
 // jina velicina, jiny duvod volby, schvalne se nemeni spolu).
-var cpuSeries = await QueryRangeAsync(http,
+var cpuSeries = timelineFromCsv?.Cpu ?? await QueryRangeAsync(http!,
     "sum(rate(process_cpu_seconds_total{app=~\"catalog-api|orders-api\"}[15s]))",
     referenceStart, loadEnd, "5s");
-var ramSeries = await QueryRangeAsync(http,
+var ramSeries = timelineFromCsv?.Ram ?? await QueryRangeAsync(http!,
     "sum(system_runtime_dotnet_process_memory_working_set{app=~\"catalog-api|orders-api\"})",
     referenceStart, loadEnd, "5s");
 
@@ -122,18 +126,36 @@ var ramMetric = ReportResourceMetric(ramSeries, referenceStart, deployStart, loa
 Console.WriteLine();
 
 // --- Doba obnovy / uspesnost obnovy ---
-// Pozor: dolni mez hledani prvniho selhani NENI "deployEnd" (plne prevzeti provozu), ale uz prvni
-// okamzik, kdy nova verze zacala obsluhovat JAKYKOLI provoz (viz osnova.md: "od okamziku, kdy nova
-// verze zacne obsluhovat provoz"). U Recreate muze byt rozdil v radu jednotek sekund - nova verze
-// zacne dostavat provoz drive, nez stara verze definitivne zmizi
-// z Promethea (rekonstrukce vzorku ma zpozdeni o 1 vzorek), a prave prvni selhani po jejim
-// nabehnuti muze spadnout do tohohle useku.
+// Puvodne se prvni selhani hledalo az od "newVersionFirstTraffic" (prvni provoz nove verze
+// v Prometheu) - ten je ale zpozdeny o 5-20 s (scrape + rate() okno). U Canary se kvuli tomu
+// obe selhani zpusobena vlozenou chybou nekdy stihla odehrat JESTE PRED touhle hranici - nastroj
+// pak nenasel zadne selhani a beh vysel jako "neobnoveno", presto se Canary realne vratil (nalez
+// kontroly dat kampane v2, 29. 12. - 3 z 10 behu Canary v S2+S4; u ostatnich strategii stejna
+// pricina jen podhodnocovala dobu obnovy o 4-22 s, misto aby cely beh oznacila spatne).
+//
+// Misto toho se selhani zpusobene vlozenou chybou pozna primo ze signatury v datech k6: vzdy jde
+// o pozadavek s op=="order" a status=="502" (overeno na vsech 72 bezich kampane v2 - v S1 bez
+// vlozene chyby tahle kombinace nikdy nenastane; ojedinely sum ma vzdy status 0, a "list" pri
+// vypadku Recreate hlasi 503, ne 502, takze se neplete s "order"). Samotny vypadek Recreate ale
+// generuje 502/503 na VSECH operacich (katalog je cely dole) - kdyby se tam hledalo jen podle
+// op=="order", prvni selhani by spadlo uz do vypadku samotneho, ne do chyby nove verze. Proto se
+// u Recreate hledani posouva az za konec vypadku (FindRecreateFaultDetectionFloor).
 Console.WriteLine("== Doba obnovy ==");
 var newVersionFirstTraffic = FindFirstTrafficTime(trafficByVersion, metadata.AppVersion, afterOrAt: deployStart,
     gridStart: trafficQueryStart, gridEnd: loadEnd, gridStep: trafficStep);
-var firstFaultTime = newVersionFirstTraffic is null
+var faultDetectionFloor = metadata.Strategy.Equals("recreate", StringComparison.OrdinalIgnoreCase)
+    ? FindRecreateFaultDetectionFloor(k6Points, deployStart)
+    : deployStart;
+// Kdyz zadna objednavka s kodem 502 neni (muze se stat pri malem objemu provozu na nove verzi,
+// napr. u Canary v prvnich krocich - S2 Canary, beh 3 mel jedinou neuspesnou objednavku a ta
+// skoncila klientskym timeoutem, ne 502), vezme se misto toho prvni neuspesna objednavka jakehokoli
+// druhu selhani - lepsi priblizny odhad nez zadny.
+var firstFaultTime = faultDetectionFloor is null
     ? (DateTimeOffset?)null
-    : k6Points.Where(p => p.Failed && p.Time >= newVersionFirstTraffic.Value).Select(p => p.Time).Cast<DateTimeOffset?>().FirstOrDefault();
+    : k6Points.Where(p => p.Op == "order" && p.StatusCode == "502" && p.Time >= faultDetectionFloor.Value)
+        .Select(p => p.Time).Cast<DateTimeOffset?>().FirstOrDefault()
+      ?? k6Points.Where(p => p.Op == "order" && p.Failed && p.Time >= faultDetectionFloor.Value)
+        .Select(p => p.Time).Cast<DateTimeOffset?>().FirstOrDefault();
 
 DateTimeOffset? originalRestored = null;
 DateTimeOffset? recoveryConfirmedAt = null;
@@ -150,7 +172,16 @@ else
     // i podminku "b" (chybovost za poslednich 30 s <= prah, stejne okno jako pravidlo
     // detekce) - ta muze byt splnena az pozdeji,
     // pokud tesne po prevzeti jeste dobihaji chyby z predchoziho stavu.
-    originalRestored = FindFullTakeoverTime(trafficByVersion, options.OriginalVersion, afterOrAt: firstFaultTime.Value,
+    //
+    // Hledat od "firstFaultTime" samotneho nestaci - to je cas z k6 (presny na ms), zatimco
+    // trafficByVersion je z Promethea na 5s mrizce se zpozdenim; kdyby firstFaultTime vysel
+    // DRIV, nez Prometheus vubec ukaze provoz nove verze, FindFullTakeoverTime by tenhle usek
+    // (kdy "cely provoz" je puvodni verze proste proto, ze nova verze jeste v Prometheu vubec
+    // neni videt) chybne vyhodnotil jako jiz hotovy navrat (S2 Canary, behy 2 a 5). Proto se
+    // hleda az od pozdejsiho z dvojice firstFaultTime / newVersionFirstTraffic.
+    var originalRestoredSearchFloor = newVersionFirstTraffic is not null && newVersionFirstTraffic.Value > firstFaultTime.Value
+        ? newVersionFirstTraffic.Value : firstFaultTime.Value;
+    originalRestored = FindFullTakeoverTime(trafficByVersion, options.OriginalVersion, afterOrAt: originalRestoredSearchFloor,
         gridStart: trafficQueryStart, gridEnd: loadEnd, gridStep: trafficStep);
     // osnova.md/tabulka 7: "obnoven A VYDRZEL do konce mericiho okna" - nehleda tedy jen PRVNI
     // okamzik pod prahem (to by potvrdilo jen docasny pokles, ne trvale obnoveni - nalez auditu
@@ -221,6 +252,7 @@ static Options? ParseArgs(string[] args)
     string? exportDir = null;
     string? summaryCsv = null;
     DateTimeOffset? deploymentCompleteAt = null;
+    string? trafficTimeline = null;
 
     for (var i = 0; i < args.Length; i++)
     {
@@ -235,6 +267,7 @@ static Options? ParseArgs(string[] args)
             case "--export-dir": exportDir = args[++i]; break;
             case "--summary-csv": summaryCsv = args[++i]; break;
             case "--deployment-complete-at": deploymentCompleteAt = DateTimeOffset.Parse(args[++i], CultureInfo.InvariantCulture); break;
+            case "--traffic-timeline": trafficTimeline = args[++i]; break;
             default:
                 Console.Error.WriteLine($"Neznamy argument: {args[i]}");
                 return null;
@@ -243,11 +276,11 @@ static Options? ParseArgs(string[] args)
 
     if (runMetadata is null || k6Raw is null)
     {
-        Console.Error.WriteLine("Pouziti: MetricsCompute --run-metadata <cesta> --k6-raw <cesta> [--prometheus-url url] [--original-version v1] [--threshold 0.01] [--node-cpu-cores <n>] [--export-dir <slozka>] [--summary-csv <cesta>] [--deployment-complete-at <cas>]");
+        Console.Error.WriteLine("Pouziti: MetricsCompute --run-metadata <cesta> --k6-raw <cesta> [--prometheus-url url] [--original-version v1] [--threshold 0.01] [--node-cpu-cores <n>] [--export-dir <slozka>] [--summary-csv <cesta>] [--deployment-complete-at <cas>] [--traffic-timeline <cesta k timeline.csv>]");
         return null;
     }
 
-    return new Options(runMetadata, k6Raw, prometheusUrl, originalVersion, threshold, nodeCpuCores, exportDir, summaryCsv, deploymentCompleteAt);
+    return new Options(runMetadata, k6Raw, prometheusUrl, originalVersion, threshold, nodeCpuCores, exportDir, summaryCsv, deploymentCompleteAt, trafficTimeline);
 }
 
 // osnova.md/prace: "pozadavek patri do okna podle okamziku zahajeni" - k6 ale u http_req_failed
@@ -260,7 +293,7 @@ static Options? ParseArgs(string[] args)
 static IEnumerable<K6RequestPoint> ReadK6RequestPoints(string path)
 {
     var durationByKey = new Dictionary<(string? Tenant, string Op, string Time), double>();
-    var failedEntries = new List<(string? Tenant, string Op, string Time, DateTimeOffset CompletedAt, bool Failed)>();
+    var failedEntries = new List<(string? Tenant, string Op, string Time, DateTimeOffset CompletedAt, bool Failed, string? StatusCode)>();
 
     foreach (var line in File.ReadLines(path))
     {
@@ -286,7 +319,8 @@ static IEnumerable<K6RequestPoint> ReadK6RequestPoints(string path)
         {
             var completedAt = DateTimeOffset.Parse(timeText, CultureInfo.InvariantCulture);
             var failed = data.GetProperty("value").GetDouble() >= 0.5;
-            failedEntries.Add((tenantId, key.Item2, timeText, completedAt, failed));
+            var statusCode = tags.TryGetProperty("status", out var statusProp) ? statusProp.GetString() : null;
+            failedEntries.Add((tenantId, key.Item2, timeText, completedAt, failed, statusCode));
         }
     }
 
@@ -296,7 +330,7 @@ static IEnumerable<K6RequestPoint> ReadK6RequestPoints(string path)
         var startedAt = durationByKey.TryGetValue(key, out var durationMs)
             ? entry.CompletedAt - TimeSpan.FromMilliseconds(durationMs)
             : entry.CompletedAt; // zaznam bez parujici http_req_duration (nemelo by nastat) - radeji dokoncovaci cas nez nic
-        yield return new K6RequestPoint(startedAt, entry.Failed, entry.Tenant);
+        yield return new K6RequestPoint(startedAt, entry.Failed, entry.Tenant, entry.Op, entry.StatusCode);
     }
 }
 
@@ -335,6 +369,37 @@ static async Task<List<PromSeries>> QueryRangeAsync(HttpClient http, string quer
         result.Add(new PromSeries(labels, values));
     }
     return result;
+}
+
+// Nacte uz drive exportovanou timeline.csv (ExportTimeline nize) misto zivych dotazu do Promethea -
+// pro zpetny prepocet historickych behu, u kterych uz VM/Prometheus nejsou dostupne. Sloupce:
+// time,{originalVersion}_req_per_s,{newVersion}_req_per_s,cpu_cores,ram_mb,k6_requests,k6_failed,k6_failure_ratio.
+static (List<PromSeries> TrafficByVersion, List<PromSeries> Cpu, List<PromSeries> Ram) ReadTimelineCsv(string path, string originalVersion, string newVersion)
+{
+    var originalValues = new List<(DateTimeOffset Time, double Value)>();
+    var newValues = new List<(DateTimeOffset Time, double Value)>();
+    var cpuValues = new List<(DateTimeOffset Time, double Value)>();
+    var ramValues = new List<(DateTimeOffset Time, double Value)>();
+
+    foreach (var line in File.ReadLines(path).Skip(1))
+    {
+        if (string.IsNullOrWhiteSpace(line)) continue;
+        var cols = line.Split(',');
+        var time = DateTimeOffset.Parse(cols[0], CultureInfo.InvariantCulture);
+        originalValues.Add((time, double.Parse(cols[1], CultureInfo.InvariantCulture)));
+        newValues.Add((time, double.Parse(cols[2], CultureInfo.InvariantCulture)));
+        cpuValues.Add((time, double.Parse(cols[3], CultureInfo.InvariantCulture)));
+        ramValues.Add((time, double.Parse(cols[4], CultureInfo.InvariantCulture) * 1024 * 1024)); // MB -> B, stejne jednotky jako zivy dotaz
+    }
+
+    var trafficByVersion = new List<PromSeries>
+    {
+        new(new Dictionary<string, string> { ["version"] = originalVersion }, originalValues),
+        new(new Dictionary<string, string> { ["version"] = newVersion }, newValues),
+    };
+    var cpu = new List<PromSeries> { new(new Dictionary<string, string>(), cpuValues) };
+    var ram = new List<PromSeries> { new(new Dictionary<string, string>(), ramValues) };
+    return (trafficByVersion, cpu, ram);
 }
 
 // Najde PRVNI okamzik od "afterOrAt", kdy "risingVersion" trvale (aspon 2 po sobe jdouci
@@ -439,6 +504,24 @@ static bool IsRecoverySustainedUntilEnd(List<K6RequestPoint> points, DateTimeOff
         if ((double)failed / trailing.Count > threshold) return false;
     }
     return true;
+}
+
+// Pro Recreate najde konec samotneho vypadku, aby se 502/503 generovane primo jim (katalog je
+// cely dole, hlasi to kazda operace, ne jen "order") nepletly se signaturou vlozene chyby.
+// Na urovni jednotlivych pozadavku (ne po celych sekundach - zaokrouhleni na sekundu zavadelo
+// zbytecnou neprenost): 1) najde prvni SELHANI (jakekoli, od deployStart) - to je zacatek
+// vypadku, 2) od nej najde prvni USPESNY pozadavek s op != "order" - uspesne "list"/"create-
+// product"/"update-product" znamenaji, ze katalog uz zase bezi, zatimco prvni uspesna
+// "order" muze prijit pozdeji nahodou (zavisi, jestli practice padla na postizeny produkt), a
+// posunula by tak hranici zbytecne pozde do stedy-state faze vlozene chyby.
+static DateTimeOffset? FindRecreateFaultDetectionFloor(List<K6RequestPoint> points, DateTimeOffset deployStart)
+{
+    var ordered = points.Where(p => p.Time >= deployStart).OrderBy(p => p.Time).ToList();
+    var outageStart = ordered.Where(p => p.Failed).Select(p => (DateTimeOffset?)p.Time).FirstOrDefault();
+    if (outageStart is null) return null;
+
+    return ordered.Where(p => p.Time >= outageStart.Value && !p.Failed && p.Op != "order")
+        .Select(p => (DateTimeOffset?)p.Time).FirstOrDefault();
 }
 
 // Steady-state cast referencniho useku: "referenceStart" je okamzik spusteni k6 procesu, tedy
@@ -647,7 +730,7 @@ static void AppendTenantRunSummary(string path, RunMetadata metadata, DateTimeOf
     writer.WriteLine(row);
 }
 
-record Options(string RunMetadataPath, string K6RawPath, string PrometheusUrl, string OriginalVersion, double Threshold, double? NodeCpuCores, string? ExportDir, string? SummaryCsv, DateTimeOffset? DeploymentCompleteAt);
+record Options(string RunMetadataPath, string K6RawPath, string PrometheusUrl, string OriginalVersion, double Threshold, double? NodeCpuCores, string? ExportDir, string? SummaryCsv, DateTimeOffset? DeploymentCompleteAt, string? TrafficTimelinePath);
 record RunMetadata(string Strategy, string Image, string AppVersion, string ReferenceStart, string DeployStart, string LoadEnd, string? DeploymentCompleteAt = null);
-record K6RequestPoint(DateTimeOffset Time, bool Failed, string? TenantId);
+record K6RequestPoint(DateTimeOffset Time, bool Failed, string? TenantId, string? Op, string? StatusCode);
 record PromSeries(Dictionary<string, string> Labels, List<(DateTimeOffset Time, double Value)> Values);
